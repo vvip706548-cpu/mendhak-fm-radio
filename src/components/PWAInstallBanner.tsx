@@ -8,10 +8,20 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export const PWAInstallBanner: React.FC = () => {
+interface PWAInstallBannerProps {
+  onVisibilityChange?: (visible: boolean) => void;
+}
+
+export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ onVisibilityChange }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
+
+  const isVisible = !isStandalone && !isDismissed;
+
+  useEffect(() => {
+    onVisibilityChange?.(isVisible);
+  }, [isVisible, onVisibilityChange]);
 
   useEffect(() => {
     // Check if app is already running in standalone mode (installed PWA)
@@ -61,7 +71,7 @@ export const PWAInstallBanner: React.FC = () => {
         initial={{ y: 50, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 50, opacity: 0 }}
-        className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-40 max-w-sm p-3.5 rounded-2xl bg-gradient-to-r from-[#FFD6E7] via-[#FFF8EE] to-[#FFF3B0] border-2 border-white/90 shadow-xl backdrop-blur-md flex items-center justify-between gap-3 text-left"
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 right-4 sm:bottom-5 sm:right-28 sm:left-auto z-40 max-w-sm p-3.5 rounded-2xl bg-gradient-to-r from-[#FFD6E7] via-[#FFF8EE] to-[#FFF3B0] border-2 border-white/90 shadow-xl backdrop-blur-md flex items-center justify-between gap-3 text-left"
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#FF9A9A] text-white flex items-center justify-center font-bold text-xl shadow-xs shrink-0">

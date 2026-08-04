@@ -3,6 +3,8 @@ import { motion } from 'motion/react';
 import { Sparkles, Heart, Radio, Play, Shield } from 'lucide-react';
 import { GiftSettings, RadioConfig } from '../types';
 import { audioSynth } from '../utils/audioSynth';
+import { MendhakFMIllustration } from './MendhakFMIllustration';
+import vintageRadioImg from '../assets/images/vintage_love_radio_1785687408131.jpg';
 
 interface LandingPageProps {
   onStartListening: () => void;
@@ -18,6 +20,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onTriggerAdminLogin,
 }) => {
   const lastTapRef = useRef<number>(0);
+  const [imgError, setImgError] = useState<boolean>(false);
+  const [currentCoverSrc, setCurrentCoverSrc] = useState<string>(
+    '/assets/mendhak-cover.png'
+  );
+
+  const handleImageError = () => {
+    if (currentCoverSrc === '/assets/mendhak-cover.png') {
+      // Automatically load fallback cover image
+      setCurrentCoverSrc('/assets/default-cover.png');
+    } else if (currentCoverSrc === '/assets/default-cover.png' && vintageRadioImg) {
+      // Try Vite bundled module fallback
+      setCurrentCoverSrc(vintageRadioImg);
+    } else {
+      // Fallback to vector illustration so browser broken image icon is NEVER shown
+      setImgError(true);
+    }
+  };
 
   const handleFrogDoubleTap = () => {
     const now = Date.now();
@@ -82,12 +101,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Vintage Radio Image */}
           <div className="relative w-full h-full rounded-2xl overflow-hidden border-2 border-white shadow-xl bg-[#FFF8EE] flex items-center justify-center p-1 group">
-            <img
-              src="/src/assets/images/vintage_love_radio_1785687408131.jpg"
-              alt="Mendhak FM Vintage Radio"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover rounded-xl transition-transform duration-700 group-hover:scale-105"
-            />
+            {!imgError ? (
+              <img
+                src={currentCoverSrc}
+                alt="Mendhak FM Vintage Radio"
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={handleImageError}
+                className="w-full h-full object-cover rounded-xl transition-transform duration-700 group-hover:scale-105"
+              />
+            ) : (
+              <MendhakFMIllustration className="w-full h-full rounded-xl" size="lg" />
+            )}
 
             {/* Glowing Frequency Light Overlay */}
             <div className="absolute top-4 right-4 w-3.5 h-3.5 rounded-full bg-[#FF9A9A] shadow-[0_0_12px_#FF9A9A] animate-ping opacity-75" />

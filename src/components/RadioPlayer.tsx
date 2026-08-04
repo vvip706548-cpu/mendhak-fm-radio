@@ -912,6 +912,10 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
                         <img
                           src={activeTrack.coverArtUrl}
                           alt={activeTrack.title}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLElement).style.display = 'none';
+                          }}
                           className="w-full h-full object-cover rounded-xl"
                         />
                       ) : (

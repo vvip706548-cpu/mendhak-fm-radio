@@ -35,6 +35,7 @@ import {
 
 function MainAppContent() {
   const [currentView, setCurrentView] = useState<'landing' | 'tuning' | 'welcome' | 'player'>('landing');
+  const [isPwaBannerVisible, setIsPwaBannerVisible] = useState<boolean>(false);
   const { activeTheme } = useTimeTheme();
 
   // Gift Settings
@@ -169,13 +170,14 @@ function MainAppContent() {
       <OfflineIndicator />
 
       {/* PWA Install Banner */}
-      <PWAInstallBanner />
+      <PWAInstallBanner onVisibilityChange={setIsPwaBannerVisible} />
 
       {/* Mendhak AI Floating Assistant & Chat Window */}
       <MendhakAiAssistant
         stations={stations}
         currentStation={stations[0]}
         giftSettings={giftSettings}
+        isPwaBannerVisible={isPwaBannerVisible}
       />
 
       {/* Main Screen Transition Container */}

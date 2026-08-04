@@ -38,6 +38,7 @@ interface MendhakAiAssistantProps {
   currentStation?: RadioStation;
   currentTrack?: Track | null;
   giftSettings: GiftSettings;
+  isPwaBannerVisible?: boolean;
 }
 
 const DEFAULT_WELCOME_MESSAGE: Message = {
@@ -52,6 +53,7 @@ export const MendhakAiAssistant: React.FC<MendhakAiAssistantProps> = ({
   currentStation,
   currentTrack,
   giftSettings,
+  isPwaBannerVisible = false,
 }) => {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -380,7 +382,13 @@ export const MendhakAiAssistant: React.FC<MendhakAiAssistantProps> = ({
   return (
     <>
       {/* 🐸 FLOATING FROG BUTTON IN BOTTOM-RIGHT CORNER */}
-      <div className="fixed bottom-5 right-5 z-[9999]">
+      <div
+        className={`fixed right-4 sm:right-5 z-[9999] transition-[bottom,transform] duration-300 ease-in-out ${
+          isPwaBannerVisible
+            ? 'bottom-[calc(102px+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]'
+            : 'bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))]'
+        }`}
+      >
         <motion.button
           onClick={handleToggleOpen}
           whileHover={{ scale: 1.08 }}
@@ -411,7 +419,11 @@ export const MendhakAiAssistant: React.FC<MendhakAiAssistantProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="fixed bottom-4 right-4 sm:bottom-22 sm:right-5 z-[10000] w-[calc(100vw-2rem)] sm:w-[420px] max-h-[85vh] h-[580px] rounded-3xl bg-[#FFF8EE]/98 backdrop-blur-2xl border-2 border-white/90 shadow-2xl flex flex-col overflow-hidden"
+            className={`fixed right-4 sm:right-5 z-[10000] w-[calc(100vw-2rem)] sm:w-[420px] max-h-[85vh] h-[580px] rounded-3xl bg-[#FFF8EE]/98 backdrop-blur-2xl border-2 border-white/90 shadow-2xl flex flex-col overflow-hidden transition-[bottom] duration-300 ease-in-out ${
+              isPwaBannerVisible
+                ? 'bottom-[calc(102px+env(safe-area-inset-bottom,0px))] sm:bottom-22'
+                : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:bottom-22'
+            }`}
           >
             {/* 1. PASTEL HEADER */}
             <div className="p-3.5 px-4 bg-gradient-to-r from-[#FFD6E7] via-[#FFF3B0] to-[#E2F0CB] border-b border-[#FFD6E7] flex items-center justify-between shadow-2xs">
