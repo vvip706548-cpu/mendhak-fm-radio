@@ -908,19 +908,21 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
 
                     {/* Artwork Container */}
                     <div className="relative w-full h-full rounded-2xl overflow-hidden border-2 border-white shadow-md bg-white">
-                      {activeTrack.coverArtUrl ? (
-                        <img
-                          src={activeTrack.coverArtUrl}
-                          alt={activeTrack.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLElement).style.display = 'none';
-                          }}
-                          className="w-full h-full object-cover rounded-xl"
-                        />
-                      ) : (
-                        <MendhakFMIllustration className="w-full h-full" size="sm" />
-                      )}
+                      <img
+                        src={activeTrack.coverArtUrl || '/assets/default-cover.png'}
+                        alt={activeTrack.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const imgElem = e.currentTarget as HTMLImageElement;
+                          if (!imgElem.src.includes('/assets/default-cover.png')) {
+                            imgElem.src = '/assets/default-cover.png';
+                          } else {
+                            // If default-cover fails too, hide image element so parent fallback/illustration is visible
+                            imgElem.style.display = 'none';
+                          }
+                        }}
+                        className="w-full h-full object-cover rounded-xl"
+                      />
                     </div>
                   </div>
 
@@ -1111,11 +1113,19 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
                     <div className="flex items-center gap-2.5 truncate">
                       <span className="text-xs font-mono opacity-80">{idx + 1}.</span>
                       <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/60 shrink-0 bg-white shadow-2xs">
-                        {tr.coverArtUrl ? (
-                          <img src={tr.coverArtUrl} alt={tr.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <MendhakFMIllustration className="w-full h-full" size="sm" />
-                        )}
+                        <img
+                          src={tr.coverArtUrl || '/assets/default-cover.png'}
+                          alt={tr.title}
+                          onError={(e) => {
+                            const imgElem = e.currentTarget as HTMLImageElement;
+                            if (!imgElem.src.includes('/assets/default-cover.png')) {
+                              imgElem.src = '/assets/default-cover.png';
+                            } else {
+                              imgElem.style.display = 'none';
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                       <div className="truncate text-left">
                         <p className="text-xs font-bold truncate">{tr.title}</p>

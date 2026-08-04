@@ -21,19 +21,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const lastTapRef = useRef<number>(0);
   const [imgError, setImgError] = useState<boolean>(false);
-  const [currentCoverSrc, setCurrentCoverSrc] = useState<string>(
-    '/assets/mendhak-cover.png'
-  );
+  const initialCover = radioConfig?.appearance?.radioArtworkUrl || '/assets/default-cover.png';
+  const [currentCoverSrc, setCurrentCoverSrc] = useState<string>(initialCover);
 
   const handleImageError = () => {
-    if (currentCoverSrc === '/assets/mendhak-cover.png') {
-      // Automatically load fallback cover image
+    if (currentCoverSrc !== '/assets/default-cover.png') {
+      // Replace with local default-cover.png
       setCurrentCoverSrc('/assets/default-cover.png');
-    } else if (currentCoverSrc === '/assets/default-cover.png' && vintageRadioImg) {
-      // Try Vite bundled module fallback
+    } else if (vintageRadioImg && currentCoverSrc !== vintageRadioImg) {
+      // Fallback to Vite bundled asset
       setCurrentCoverSrc(vintageRadioImg);
     } else {
-      // Fallback to vector illustration so browser broken image icon is NEVER shown
+      // Display styled Mendhak FM placeholder card instead of broken image
       setImgError(true);
     }
   };
