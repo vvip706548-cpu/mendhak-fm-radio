@@ -1,0 +1,61 @@
+{
+  "entities": {
+    "radio_settings": {
+      "title": "Radio Settings",
+      "description": "Global radio settings including station metadata and configuration",
+      "type": "object",
+      "properties": {
+        "stationName": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "welcomeSentences": { "type": "array", "items": { "type": "string" } },
+        "endingMessage": { "type": "string" },
+        "onAirText": { "type": "string" },
+        "frequency": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["stationName"]
+    },
+    "songs": {
+      "title": "Songs",
+      "description": "Radio songs stored in Firestore",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "coverImage": { "type": "string" },
+        "audioURL": { "type": "string" },
+        "duration": { "type": "string" },
+        "position": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["title", "position"]
+    },
+    "messages": {
+      "title": "Emotional Messages",
+      "description": "Emotional message overlays triggered between songs",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "text": { "type": "string" },
+        "subtext": { "type": "string" },
+        "position": { "type": "number" },
+        "animation": { "type": "string" },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": ["text", "position"]
+    },
+    "broadcast": {
+      "title": "Broadcast Status",
+      "description": "Current active broadcast state",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "status": { "type": "string" },
+        "publishedAt": { "type": "string" }
+      },
+      "required": ["name", "status"]
+    }
+  }
+}

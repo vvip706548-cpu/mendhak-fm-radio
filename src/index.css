@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&family=Sacramento&family=Playfair+Display:ital,wght@0,600;1,400&display=swap');
+
+:root {
+  --bg-cream: #FFF8EE;
+  --soft-yellow: #FFF3B0;
+  --blush-pink: #FFD6E7;
+  --peach: #FFD8C2;
+  --soft-red: #FF9A9A;
+  --mint-green: #D8F3DC;
+}
+
+body {
+  font-family: 'Quicksand', sans-serif;
+  background: radial-gradient(circle at center, #FFF8EE 0%, #FFF3B0 100%);
+  background-attachment: fixed;
+  color: #5A4A42;
+  overflow-x: hidden;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-heading {
+  font-family: 'Fredoka', 'Quicksand', sans-serif;
+}
+
+.font-romantic {
+  font-family: 'Sacramento', cursive;
+}
+
+.font-serif-love {
+  font-family: 'Georgia', 'Playfair Display', serif;
+}
+
+/* Glassmorphism effects for Clean Minimalism theme */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 20px 50px rgba(255, 154, 154, 0.25);
+  border-radius: 32px;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.04);
+  border-radius: 24px;
+}
+
+/* Clean Minimalism Button */
+.btn-start {
+  background-color: #D8F3DC;
+  color: #4A6D4D;
+  font-family: 'Quicksand', 'Helvetica Neue', sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  padding: 16px 36px;
+  border-radius: 50px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 10px 25px rgba(216, 243, 220, 0.6);
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.btn-start:hover {
+  transform: scale(1.04) translateY(-2px);
+  box-shadow: 0 14px 30px rgba(216, 243, 220, 0.8);
+  background-color: #C6EBC9;
+}
+
+.btn-start:active {
+  transform: scale(0.98);
+}
+
+.glass-button {
+  background: linear-gradient(135deg, rgba(255, 214, 231, 0.95) 0%, rgba(255, 216, 194, 0.95) 100%);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 24px -4px rgba(255, 154, 154, 0.35);
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.glass-button:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 12px 28px -4px rgba(255, 154, 154, 0.45);
+}
+
+.glass-button:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Floating animation */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-16px) rotate(8deg);
+  }
+}
+
+@keyframes floatReverse {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(14px) rotate(-8deg);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(255, 154, 154, 0.3), 0 0 30px rgba(255, 214, 231, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 25px rgba(255, 154, 154, 0.6), 0 0 50px rgba(255, 214, 231, 0.5);
+  }
+}
+
+.animate-float {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: floatReverse 7s ease-in-out infinite;
+}
+
+.animate-glow {
+  animation: pulseGlow 3s infinite;
+}
+
+/* Cassette tape spinning */
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 8s linear infinite;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 248, 238, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: #FFD6E7;
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #FF9A9A;
+}
+
+/* Mobile & Touch optimization */
+* {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 1rem);
+}
+
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 1rem);
+}
+
+
+

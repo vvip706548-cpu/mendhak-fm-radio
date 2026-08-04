@@ -1,0 +1,6 @@
+{
+  "name": "Mendhak FM – A Private Love Radio",
+  "description": "A private, cute, romantic digital radio experience created with love for one special listener.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
