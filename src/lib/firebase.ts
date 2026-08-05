@@ -28,7 +28,9 @@ import {
 } from 'firebase/storage';
 import firebaseConfigJson from '../../firebase-applet-config.json';
 import { saveAudioBlob } from '../utils/audioStorage';
+import { extractMetadataFromAudioFile } from '../utils/id3Extractor';
 import {
+  Track,
   RadioStation,
   EmotionalMessageItem,
   RJVoiceClips,
@@ -181,7 +183,7 @@ function saveWithFileReaderProgress(
   });
 }
 
-// Upload audio/image to Firebase Storage or local persistent storage with real progress tracking
+// Upload audio/image to permanent server project assets, Firebase Storage, or local storage with real progress tracking
 export function uploadRadioAssetWithProgress(
   file: File | Blob,
   folder: 'song' | 'intro' | 'messages' | 'endings' | 'artwork',
@@ -189,58 +191,111 @@ export function uploadRadioAssetWithProgress(
   fileName?: string
 ): Promise<string> {
   const name = fileName || `${Date.now()}_${(file as File).name || 'asset'}`;
-  const storagePath = `radio/${folder}/${name}`;
 
-  return new Promise((resolve, reject) => {
-    const bucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket;
-    if (!storage || !bucket || bucket.includes('YOUR_') || bucket.trim() === '') {
-      saveWithFileReaderProgress(file, onProgress).then(resolve).catch(reject);
-      return;
-    }
-
+  return new Promise(async (resolve, reject) => {
     try {
-      const storageRef = ref(storage, storagePath);
-      const uploadTask = uploadBytesResumable(storageRef, file);
+      if (onProgress) onProgress(10);
 
-      const timer = setTimeout(() => {
-        uploadTask.cancel();
-        console.warn(`Firebase Storage upload timeout for ${storagePath}, falling back to local storage.`);
-        saveWithFileReaderProgress(file, onProgress).then(resolve).catch(reject);
-      }, 12000);
-
-      uploadTask.on(
-        'state_changed',
-        (snapshot) => {
-          if (snapshot.totalBytes > 0) {
-            const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-            if (onProgress) onProgress(pct);
+      // 1. Convert file to Base64 Data URL first for upload payload
+      const reader = new FileReader();
+      const base64DataUrl = await new Promise<string>((resRead, rejRead) => {
+        reader.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0 && onProgress) {
+            onProgress(Math.round((ev.loaded / ev.total) * 30));
           }
-        },
-        (error) => {
-          clearTimeout(timer);
-          console.warn(`Firebase Storage upload error (${error.code}), falling back to local persistent storage:`, error);
-          saveWithFileReaderProgress(file, onProgress).then(resolve).catch(reject);
-        },
-        async () => {
-          clearTimeout(timer);
-          try {
-            const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+        };
+        reader.onerror = () => rejRead(new Error('Failed to read upload file'));
+        reader.onload = () => resRead(reader.result as string);
+        reader.readAsDataURL(file);
+      });
+
+      // 2. Attempt permanent server disk save to public/assets/audio or public/assets/covers
+      try {
+        if (onProgress) onProgress(40);
+        const targetSubfolder = (folder === 'artwork' || (folder as string) === 'covers') ? 'covers' : 'audio';
+        const resp = await fetch('/api/upload-asset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileData: base64DataUrl,
+            fileName: name,
+            folder: targetSubfolder,
+          }),
+        });
+
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json.success && json.url) {
             if (onProgress) onProgress(100);
-            resolve(downloadUrl);
-          } catch (e) {
-            console.warn('Error fetching download URL after upload, falling back:', e);
-            saveWithFileReaderProgress(file, onProgress).then(resolve).catch(reject);
+            console.log(`[Asset Upload] Successfully saved asset to project disk: ${json.url}`);
+
+            // Also cache in IndexedDB for fast local offline audio playback
+            const id = `asset_${Date.now()}_${name}`;
+            await saveAudioBlob(id, file).catch(() => {});
+
+            // Background backup to Firebase Storage if bucket is configured
+            const bucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket;
+            if (storage && bucket && !bucket.includes('YOUR_') && bucket.trim() !== '') {
+              const storageRef = ref(storage, `radio/${folder}/${name}`);
+              uploadBytesResumable(storageRef, file).catch(() => {});
+            }
+
+            resolve(json.url);
+            return;
           }
         }
-      );
+      } catch (serverErr) {
+        console.warn('[Asset Upload] Server endpoint /api/upload-asset notice:', serverErr);
+      }
+
+      // 3. Fallback to Firebase Storage
+      const bucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket;
+      if (storage && bucket && !bucket.includes('YOUR_') && bucket.trim() !== '') {
+        const storageRef = ref(storage, `radio/${folder}/${name}`);
+        const uploadTask = uploadBytesResumable(storageRef, file);
+
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            if (snapshot.totalBytes > 0 && onProgress) {
+              const pct = 40 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 60);
+              onProgress(pct);
+            }
+          },
+          async (error) => {
+            console.warn(`[Asset Upload] Firebase Storage error (${error.code}), saving to local storage:`, error);
+            const id = `asset_${Date.now()}_${name}`;
+            await saveAudioBlob(id, file).catch(() => {});
+            if (onProgress) onProgress(100);
+            resolve(base64DataUrl);
+          },
+          async () => {
+            try {
+              const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+              if (onProgress) onProgress(100);
+              resolve(downloadUrl);
+            } catch (e) {
+              if (onProgress) onProgress(100);
+              resolve(base64DataUrl);
+            }
+          }
+        );
+        return;
+      }
+
+      // 4. Local fallback: IndexedDB + Base64
+      const id = `asset_${Date.now()}_${name}`;
+      await saveAudioBlob(id, file).catch(() => {});
+      if (onProgress) onProgress(100);
+      resolve(base64DataUrl);
     } catch (err) {
-      console.warn('Firebase Storage uploadBytesResumable failed, falling back:', err);
-      saveWithFileReaderProgress(file, onProgress).then(resolve).catch(reject);
+      console.error('[Asset Upload] Fatal error during upload:', err);
+      reject(err);
     }
   });
 }
 
-// Upload audio/image to Firebase Storage
+// Upload audio/image to Firebase Storage or permanent project assets
 export async function uploadRadioAsset(
   file: File | Blob,
   folder: 'song' | 'intro' | 'messages' | 'endings' | 'artwork',
@@ -258,8 +313,35 @@ export async function publishBroadcastToFirestore(data: {
   appearanceConfig?: AppearanceConfig;
   giftSettings?: GiftSettings;
 }): Promise<boolean> {
+  // 1. Save playlist metadata JSON permanently to public/assets/playlist.json
   try {
-    if (!db) return false;
+    await fetch('/api/save-playlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stations: data.stations,
+        radioConfig: data.radioConfig,
+        giftSettings: data.giftSettings,
+      }),
+    });
+  } catch (jsonErr) {
+    console.warn('[Publish Broadcast] /api/save-playlist notice:', jsonErr);
+  }
+
+  // 2. Always persist locally
+  try {
+    localStorage.setItem('mendhak_fm_stations', JSON.stringify(data.stations));
+    if (data.radioConfig) localStorage.setItem('mendhak_fm_config', JSON.stringify(data.radioConfig));
+    if (data.giftSettings) localStorage.setItem('mendhak_fm_settings', JSON.stringify(data.giftSettings));
+    if (data.messages) localStorage.setItem('mendhak_fm_messages', JSON.stringify(data.messages));
+    if (data.rjVoices) localStorage.setItem('mendhak_fm_rj_voices', JSON.stringify(data.rjVoices));
+    if (data.appearanceConfig) localStorage.setItem('mendhak_fm_appearance', JSON.stringify(data.appearanceConfig));
+  } catch {
+    // ignore
+  }
+
+  try {
+    if (!db) return true;
 
     const publishedAt = new Date().toISOString();
     const mainStation = data.stations?.[0];
@@ -293,16 +375,23 @@ export async function publishBroadcastToFirestore(data: {
       publishedAt,
     });
 
-    // 3. Save songs collection documents
+    // 3. Save songs collection documents in Firestore
     if (mainStation && mainStation.playlist) {
       for (let i = 0; i < mainStation.playlist.length; i++) {
         const song = mainStation.playlist[i];
-        await setDoc(doc(db, 'songs', song.id || `song-${i}`), {
-          title: song.title,
-          artist: song.artist,
-          coverImage: '',
-          audioURL: song.audioUrl || '',
-          duration: song.duration,
+        const audioUrl = song.audioUrl || '';
+        const coverUrl = song.coverArtUrl || '/assets/covers/frog-couple.png';
+        await setDoc(doc(db, 'songs', song.id || `song_${i}_${Date.now()}`), {
+          title: song.title || 'Untitled Song',
+          artist: song.artist || 'Mendhak FM',
+          audioURL: audioUrl,
+          audioUrl: audioUrl,
+          storageUrl: audioUrl,
+          coverImage: coverUrl,
+          coverArtUrl: coverUrl,
+          coverUrl: coverUrl,
+          duration: song.duration || '3:30',
+          fileSize: song.fileSize || '3.50 MB',
           position: i + 1,
           isPublished: true,
           createdAt: publishedAt,
@@ -760,3 +849,291 @@ export async function deleteHiddenNote(noteId: string): Promise<boolean> {
     return false;
   }
 }
+
+export interface SongMetadataDoc {
+  id?: string;
+  title: string;
+  artist: string;
+  duration: string;
+  audioUrl: string;
+  storageUrl: string;
+  coverArtUrl: string;
+  coverUrl: string;
+  coverImage?: string;
+  uploadDate: string;
+  createdAt: string;
+  fileSize: string;
+  position: number;
+  isPublished: boolean;
+}
+
+// Upload a single song (audio + extracted ID3 cover image) to Firebase Storage and Firestore
+export async function uploadSongToFirebaseStorageAndFirestore(
+  file: File,
+  positionOffset = 0,
+  onProgress?: (pct: number, statusMsg: string) => void
+): Promise<Track> {
+  if (onProgress) onProgress(5, 'Extracting ID3 tags and embedded album art...');
+
+  // 1. Extract ID3 metadata and embedded cover art
+  const metadata = await extractMetadataFromAudioFile(file);
+  const title = metadata.title || file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+  const artist = metadata.artist || 'Mendhak FM';
+  const durationSecs = metadata.duration || 180;
+  const mins = Math.floor(durationSecs / 60);
+  const secs = Math.round(durationSecs % 60);
+  const formattedDuration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  const fileSizeStr = (file.size / (1024 * 1024)).toFixed(2) + ' MB';
+
+  if (onProgress) onProgress(20, `Uploading audio "${title}" to Firebase Storage...`);
+
+  // 2. Upload audio file to Firebase Storage
+  const timestamp = Date.now();
+  const safeAudioName = `${timestamp}_${file.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
+  
+  let firebaseAudioUrl = '';
+
+  if (storage) {
+    const audioStorageRef = ref(storage, `radio/song/${safeAudioName}`);
+    const audioUploadTask = uploadBytesResumable(audioStorageRef, file);
+
+    firebaseAudioUrl = await new Promise<string>((resolve, reject) => {
+      audioUploadTask.on(
+        'state_changed',
+        (snapshot) => {
+          if (snapshot.totalBytes > 0 && onProgress) {
+            const pct = 20 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 55);
+            onProgress(pct, `Uploading audio to Firebase Storage... ${pct}%`);
+          }
+        },
+        (err) => reject(err),
+        async () => {
+          try {
+            const url = await getDownloadURL(audioUploadTask.snapshot.ref);
+            resolve(url);
+          } catch (e) {
+            reject(e);
+          }
+        }
+      );
+    }).catch(async (storageErr) => {
+      console.warn('Firebase Storage direct upload failed, trying uploadRadioAsset fallback:', storageErr);
+      return await uploadRadioAssetWithProgress(file, 'song', (pct) => {
+        if (onProgress) onProgress(20 + Math.round(pct * 0.55), `Uploading audio... ${pct}%`);
+      });
+    });
+  } else {
+    firebaseAudioUrl = await uploadRadioAssetWithProgress(file, 'song', (pct) => {
+      if (onProgress) onProgress(20 + Math.round(pct * 0.55), `Uploading audio... ${pct}%`);
+    });
+  }
+
+  // 3. Upload embedded cover art to Firebase Storage if extracted, else use default cover
+  let firebaseCoverUrl = '/assets/covers/frog-couple.png';
+
+  if (metadata.coverBlob) {
+    if (onProgress) onProgress(80, 'Uploading extracted album art to Firebase Storage...');
+    try {
+      const coverFileName = `${timestamp}_cover.jpg`;
+      if (storage) {
+        const coverRef = ref(storage, `radio/artwork/${coverFileName}`);
+        const coverUploadTask = uploadBytesResumable(coverRef, metadata.coverBlob);
+        firebaseCoverUrl = await new Promise<string>((resolve) => {
+          coverUploadTask.on(
+            'state_changed',
+            null,
+            () => resolve('/assets/covers/frog-couple.png'),
+            async () => {
+              try {
+                const url = await getDownloadURL(coverUploadTask.snapshot.ref);
+                resolve(url);
+              } catch {
+                resolve('/assets/covers/frog-couple.png');
+              }
+            }
+          );
+        });
+      } else {
+        firebaseCoverUrl = await uploadRadioAsset(metadata.coverBlob, 'artwork', coverFileName);
+      }
+    } catch (coverErr) {
+      console.warn('Cover upload note:', coverErr);
+    }
+  }
+
+  if (onProgress) onProgress(90, 'Saving song document to Firestore "songs" collection...');
+
+  // 4. Save metadata in Firestore "songs" collection
+  const songId = `song_${timestamp}_${Math.random().toString(36).substr(2, 5)}`;
+  const uploadDate = new Date().toISOString();
+
+  const songData: SongMetadataDoc = {
+    id: songId,
+    title,
+    artist,
+    duration: formattedDuration,
+    audioUrl: firebaseAudioUrl,
+    storageUrl: firebaseAudioUrl,
+    coverArtUrl: firebaseCoverUrl,
+    coverUrl: firebaseCoverUrl,
+    coverImage: firebaseCoverUrl,
+    uploadDate,
+    createdAt: uploadDate,
+    fileSize: fileSizeStr,
+    position: positionOffset + 1,
+    isPublished: true,
+  };
+
+  if (db) {
+    try {
+      await setDoc(doc(db, 'songs', songId), songData);
+      console.log(`[Firestore] Successfully saved song metadata document "${songId}" into "songs" collection.`);
+    } catch (dbErr) {
+      handleFirestoreError(dbErr, OperationType.WRITE, `songs/${songId}`);
+    }
+  }
+
+  if (onProgress) onProgress(100, `Song "${title}" successfully uploaded and saved!`);
+
+  // Map to Track object
+  const track: Track = {
+    id: songId,
+    title,
+    artist,
+    duration: formattedDuration,
+    genre: 'Lo-Fi Radio',
+    mood: 'Cozy & Chill',
+    bpm: 80,
+    baseNotes: [261.63, 329.63, 392.00],
+    audioUrl: firebaseAudioUrl,
+    coverArtUrl: firebaseCoverUrl,
+    fileSize: fileSizeStr,
+  };
+
+  return track;
+}
+
+// Bulk upload multiple songs to Firebase Storage and Firestore
+export async function bulkUploadSongsToFirebase(
+  files: File[],
+  startPosition = 0,
+  onProgress?: (
+    currentIdx: number,
+    totalFiles: number,
+    filePct: number,
+    currentFileName: string,
+    statusMsg: string
+  ) => void
+): Promise<{ successfulTracks: Track[]; failedFiles: string[] }> {
+  const successfulTracks: Track[] = [];
+  const failedFiles: string[] = [];
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    try {
+      if (onProgress) {
+        onProgress(i, files.length, 0, file.name, `Starting ${file.name} (${i + 1}/${files.length})...`);
+      }
+
+      const track = await uploadSongToFirebaseStorageAndFirestore(
+        file,
+        startPosition + i,
+        (filePct, msg) => {
+          if (onProgress) {
+            onProgress(i, files.length, filePct, file.name, msg);
+          }
+        }
+      );
+
+      successfulTracks.push(track);
+    } catch (err) {
+      console.error(`Failed to upload song "${file.name}":`, err);
+      failedFiles.push(file.name);
+    }
+  }
+
+  return { successfulTracks, failedFiles };
+}
+
+// Subscribe directly to Firestore "songs" collection for live playlist synchronization
+export function subscribeToFirestoreSongs(onUpdate: (songs: Track[]) => void): () => void {
+  if (!db) return () => {};
+
+  try {
+    const songsQuery = query(collection(db, 'songs'), orderBy('position', 'asc'));
+    return onSnapshot(
+      songsQuery,
+      (snapshot) => {
+        const tracks: Track[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          tracks.push({
+            id: docSnap.id,
+            title: d.title || 'Untitled Song',
+            artist: d.artist || 'Mendhak FM',
+            duration: typeof d.duration === 'number' ? `${Math.floor(d.duration / 60)}:${(d.duration % 60 < 10 ? '0' : '') + (d.duration % 60)}` : d.duration || '3:30',
+            genre: d.genre || 'Lo-Fi Radio',
+            mood: d.mood || 'Cozy & Chill',
+            bpm: d.bpm || 80,
+            baseNotes: d.baseNotes || [261.63, 329.63, 392.00],
+            audioUrl: d.storageUrl || d.audioUrl || d.audioURL || '',
+            coverArtUrl: d.coverUrl || d.coverArtUrl || d.coverImage || '/assets/covers/frog-couple.png',
+            fileSize: d.fileSize || undefined,
+          });
+        });
+        if (tracks.length > 0) {
+          onUpdate(tracks);
+        }
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, 'songs');
+      }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'songs');
+    return () => {};
+  }
+}
+
+// Fetch all songs directly from Firestore "songs" collection
+export async function fetchSongsFromFirestore(): Promise<Track[]> {
+  if (!db) return [];
+  try {
+    const snapshot = await getDocs(query(collection(db, 'songs'), orderBy('position', 'asc')));
+    const tracks: Track[] = [];
+    snapshot.forEach((docSnap) => {
+      const d = docSnap.data();
+      tracks.push({
+        id: docSnap.id,
+        title: d.title || 'Untitled Song',
+        artist: d.artist || 'Mendhak FM',
+        duration: typeof d.duration === 'number' ? `${Math.floor(d.duration / 60)}:${(d.duration % 60 < 10 ? '0' : '') + (d.duration % 60)}` : d.duration || '3:30',
+        genre: d.genre || 'Lo-Fi Radio',
+        mood: d.mood || 'Cozy & Chill',
+        bpm: d.bpm || 80,
+        baseNotes: d.baseNotes || [261.63, 329.63, 392.00],
+        audioUrl: d.storageUrl || d.audioUrl || d.audioURL || '',
+        coverArtUrl: d.coverUrl || d.coverArtUrl || d.coverImage || '/assets/covers/frog-couple.png',
+        fileSize: d.fileSize || undefined,
+      });
+    });
+    return tracks;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'songs');
+    return [];
+  }
+}
+
+// Delete song document from Firestore "songs" collection
+export async function deleteSongFromFirestore(songId: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await deleteDoc(doc(db, 'songs', songId));
+    console.log(`[Firestore] Deleted song document "${songId}" from "songs" collection.`);
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `songs/${songId}`);
+    return false;
+  }
+}
+

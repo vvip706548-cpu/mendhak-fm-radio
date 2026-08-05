@@ -1,9 +1,23 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /songs/{songId} {
+      allow read, write: if true;
+    }
+    match /radio_settings/{document=**} {
+      allow read, write: if true;
+    }
+    match /messages/{messageId} {
+      allow read, write: if true;
+    }
+    match /broadcast/{document=**} {
+      allow read, write: if true;
+    }
+    match /requests/{requestId} {
+      allow read, write: if true;
+    }
     match /{document=**} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if true;
     }
   }
 }

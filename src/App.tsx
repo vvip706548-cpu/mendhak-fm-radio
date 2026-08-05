@@ -13,9 +13,10 @@ import { WelcomeBroadcastScreen } from './components/WelcomeBroadcastScreen';
 import { RadioPlayer } from './components/RadioPlayer';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminPanel } from './components/AdminPanel';
+import { AdminUploadPage } from './components/AdminUploadPage';
 import { AnimatedRadioBackground } from './components/AnimatedRadioBackground';
 import { TimeThemeProvider, useTimeTheme } from './context/TimeThemeContext';
-import { subscribeToLiveBroadcast, authenticateAdmin } from './lib/firebase';
+import { subscribeToLiveBroadcast, authenticateAdmin, subscribeToFirestoreSongs } from './lib/firebase';
 import { runCriticalDataRecovery } from './utils/dataRecovery';
 import {
   RADIO_STATIONS,
@@ -78,9 +79,41 @@ function MainAppContent() {
   // Admin Modals
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
+  const [isAdminUploadOpen, setIsAdminUploadOpen] = useState(false);
 
-  // Perform automatic data recovery on mount to relink any lost song assets without overwriting database
+  // Hash listener for direct mobile bookmark link /#upload
   useEffect(() => {
+    const checkHash = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (hash === '#upload' || hash === '#admin-upload' || hash === '#admin') {
+        setIsAdminUploadOpen(true);
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, []);
+
+  // Perform automatic data recovery on mount and fetch saved custom playlist.json if available
+  useEffect(() => {
+    fetch('/api/playlist')
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData.success && resData.data?.stations && resData.data.stations.length > 0) {
+          setStations(resData.data.stations);
+          localStorage.setItem('mendhak_fm_stations', JSON.stringify(resData.data.stations));
+          if (resData.data.radioConfig) {
+            setRadioConfig(resData.data.radioConfig);
+            localStorage.setItem('mendhak_fm_config', JSON.stringify(resData.data.radioConfig));
+          }
+          if (resData.data.giftSettings) {
+            setGiftSettings(resData.data.giftSettings);
+            localStorage.setItem('mendhak_fm_settings', JSON.stringify(resData.data.giftSettings));
+          }
+        }
+      })
+      .catch(() => {});
+
     runCriticalDataRecovery(stations, (updated) => {
       setStations(updated);
       localStorage.setItem('mendhak_fm_stations', JSON.stringify(updated));
@@ -118,7 +151,25 @@ function MainAppContent() {
       }
     });
 
-    return () => unsubscribe();
+    // Subscribe to Firestore "songs" collection for live song library updates
+    const unsubSongs = subscribeToFirestoreSongs((firestoreSongs) => {
+      if (firestoreSongs && firestoreSongs.length > 0) {
+        setStations((prev) => {
+          if (!prev || prev.length === 0) return prev;
+          const updated = JSON.parse(JSON.stringify(prev)) as RadioStation[];
+          if (updated[0]) {
+            updated[0].playlist = firestoreSongs;
+          }
+          localStorage.setItem('mendhak_fm_stations', JSON.stringify(updated));
+          return updated;
+        });
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      unsubSongs();
+    };
   }, []);
 
   const handleUpdateSettings = (newSettings: GiftSettings) => {
@@ -295,6 +346,20 @@ function MainAppContent() {
         onSaveAppearanceConfig={handleSaveAppearanceConfig}
         giftSettings={giftSettings}
         onSaveGiftSettings={handleUpdateSettings}
+      />
+
+      {/* Standalone Mobile Admin Upload Page */}
+      <AdminUploadPage
+        isOpen={isAdminUploadOpen}
+        onClose={() => {
+          setIsAdminUploadOpen(false);
+          if (window.location.hash.includes('upload')) {
+            history.pushState('', document.title, window.location.pathname + window.location.search);
+          }
+        }}
+        stations={stations}
+        onSaveStations={handleSaveStations}
+        radioConfig={radioConfig}
       />
     </div>
   );

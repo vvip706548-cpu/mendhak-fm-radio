@@ -62,6 +62,9 @@ import {
   subscribeToSongRequests,
   updateSongRequestStatus,
   deleteSongRequest,
+  bulkUploadSongsToFirebase,
+  uploadSongToFirebaseStorageAndFirestore,
+  deleteSongFromFirestore,
 } from '../lib/firebase';
 import { saveAudioBlob } from '../utils/audioStorage';
 
@@ -305,105 +308,76 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  // Dedicated MP3 File Upload Handler with Real Progress, Metadata Extraction and Auto Song Library Save
+  // Dedicated MP3 File Upload Handler with Support for Bulk Upload of Unlimited Songs
   const handleSongFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length === 0) return;
 
     setIsUploadingSong(true);
     setUploadProgress(0);
-    setUploadStatusMessage('Preparing MP3 file upload...');
+    setUploadStatusMessage(`Preparing bulk upload for ${files.length} song(s) to Firebase Storage & Firestore...`);
 
-    // Calculate File Size in MB
-    const sizeInMB = (file.size / (1024 * 1024)).toFixed(2) + ' MB';
-    setNewSongFileSize(sizeInMB);
-
-    // Auto-fill song title if empty
-    let initialTitle = newSongTitle.trim();
-    if (!initialTitle) {
-      initialTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-      setNewSongTitle(initialTitle);
-    }
-
-    let initialArtist = newSongArtist.trim();
-    if (!initialArtist) {
-      initialArtist = 'Custom Artist';
-      setNewSongArtist(initialArtist);
-    }
-
-    // Auto-extract duration from MP3
-    let extractedDuration = newSongDuration || '3:30';
-    try {
-      const tempAudio = new Audio();
-      const objUrl = URL.createObjectURL(file);
-      tempAudio.src = objUrl;
-      await new Promise<void>((resolveDuration) => {
-        tempAudio.onloadedmetadata = () => {
-          const totalSecs = Math.round(tempAudio.duration);
-          const mins = Math.floor(totalSecs / 60);
-          const secs = totalSecs % 60;
-          extractedDuration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-          setNewSongDuration(extractedDuration);
-          URL.revokeObjectURL(objUrl);
-          resolveDuration();
-        };
-        tempAudio.onerror = () => resolveDuration();
-      });
-    } catch (err) {
-      console.log('Audio duration extraction note:', err);
-    }
+    const currentPlaylistLen = draftStations[selectedStationIndex]?.playlist.length || 0;
 
     try {
-      // Real upload flow with actual progress updates (0% -> 100%)
-      const finalAudioUrl = await uploadRadioAssetWithProgress(
-        file,
-        'song',
-        (pct) => {
-          setUploadProgress(pct);
-          setUploadStatusMessage(`Uploading MP3 audio... ${pct}%`);
+      const { successfulTracks, failedFiles } = await bulkUploadSongsToFirebase(
+        files,
+        currentPlaylistLen,
+        (currentIdx, totalFiles, filePct, currentFileName, statusMsg) => {
+          const overallPct = Math.round(((currentIdx + filePct / 100) / totalFiles) * 100);
+          setUploadProgress(overallPct);
+          setUploadStatusMessage(`[${currentIdx + 1}/${totalFiles}] ${statusMsg}`);
         }
       );
 
-      setNewSongAudioUrl(finalAudioUrl);
-      setUploadProgress(100);
       setIsUploadingSong(false);
-      setUploadStatusMessage(`Upload Complete! Saved ${file.name} (${sizeInMB}).`);
-      audioSynth.playChimeEffect();
+      setUploadProgress(100);
 
-      // Automatically create and append song to Song Library / Playlist
-      const newTrack: Track = {
-        id: `track-${Date.now()}`,
-        title: initialTitle,
-        artist: initialArtist,
-        duration: extractedDuration,
-        fileSize: sizeInMB,
-        genre: 'Uploaded MP3',
-        mood: newSongMood || 'Cozy & Chill',
-        bpm: 80,
-        baseNotes: [261.63, 329.63, 392.00],
-        audioUrl: finalAudioUrl,
-        coverArtUrl: newSongCoverArtUrl || undefined,
-      };
+      if (successfulTracks.length > 0) {
+        // Automatically create and append song to Song Library / Playlist
+        const updatedStations = JSON.parse(JSON.stringify(draftStations));
+        const targetStation = updatedStations[selectedStationIndex] || updatedStations[0];
+        if (!targetStation.playlist) {
+          targetStation.playlist = [];
+        }
 
-      const updatedStations = JSON.parse(JSON.stringify(draftStations));
-      const targetStation = updatedStations[selectedStationIndex] || updatedStations[0];
-      if (!targetStation.playlist) {
-        targetStation.playlist = [];
-      }
+        for (const track of successfulTracks) {
+          const exists = targetStation.playlist.some((t: Track) => t.id === track.id || t.audioUrl === track.audioUrl);
+          if (!exists) {
+            targetStation.playlist.push(track);
+          }
+        }
 
-      // Append track if not already present
-      const exists = targetStation.playlist.some((t: Track) => t.audioUrl === finalAudioUrl);
-      if (!exists) {
-        targetStation.playlist.push(newTrack);
         setDraftStations(updatedStations);
         onSaveStations(updatedStations);
+        audioSynth.playChimeEffect();
+
+        if (successfulTracks.length === 1) {
+          const singleTrack = successfulTracks[0];
+          setNewSongTitle(singleTrack.title);
+          setNewSongArtist(singleTrack.artist);
+          setNewSongDuration(typeof singleTrack.duration === 'string' ? singleTrack.duration : '3:30');
+          if (singleTrack.audioUrl) setNewSongAudioUrl(singleTrack.audioUrl);
+          if (singleTrack.coverArtUrl) setNewSongCoverArtUrl(singleTrack.coverArtUrl);
+          if (singleTrack.fileSize) setNewSongFileSize(singleTrack.fileSize);
+        }
+      }
+
+      if (failedFiles.length > 0) {
+        setUploadStatusMessage(`Upload warning: ${failedFiles.length} file(s) failed. Existing playlist remains safe.`);
+        alert(`Upload finished: ${successfulTracks.length} song(s) uploaded successfully. ${failedFiles.length} file(s) failed (${failedFiles.join(', ')}). Your existing playlist was not deleted.`);
+      } else {
+        setUploadStatusMessage(`✓ Upload Complete! Saved ${successfulTracks.length} song(s) to Firebase Storage and Firestore.`);
       }
     } catch (err) {
       console.error('MP3 upload error:', err);
       setIsUploadingSong(false);
       setUploadProgress(0);
-      setUploadStatusMessage('Upload failed. Please try selecting the MP3 file again.');
+      setUploadStatusMessage('Upload failed. Your existing playlist remains safe and unchanged.');
+      alert('Upload failed. Your existing playlist was not modified.');
     }
+
+    e.target.value = '';
   };
 
   // Add Song to Current Station Playlist (Form submission for extra edits)
@@ -494,10 +468,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   // Delete Song
-  const handleDeleteSong = (stationIdx: number, trackIdx: number) => {
+  const handleDeleteSong = async (stationIdx: number, trackIdx: number) => {
     const updated = JSON.parse(JSON.stringify(draftStations));
-    updated[stationIdx].playlist.splice(trackIdx, 1);
-    setDraftStations(updated);
+    const targetStation = updated[stationIdx];
+    if (targetStation && targetStation.playlist[trackIdx]) {
+      const trackToDelete = targetStation.playlist[trackIdx];
+      if (trackToDelete.id) {
+        await deleteSongFromFirestore(trackToDelete.id).catch(() => {});
+      }
+      targetStation.playlist.splice(trackIdx, 1);
+      setDraftStations(updated);
+      onSaveStations(updated);
+    }
   };
 
   // Reorder Song
@@ -1958,9 +1940,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               {/* Upload New Song Form */}
               <div className="p-4 rounded-2xl bg-[#FFF8EE] border border-[#FFD6E7] space-y-3">
-                <h4 className="text-xs font-bold text-[#6D2E46] flex items-center gap-1.5">
-                  <Plus className="w-4 h-4 text-[#FF9A9A]" />
-                  <span>Upload & Add New Song to {draftStations[selectedStationIndex]?.name || 'Station'}</span>
+                <h4 className="text-xs font-bold text-[#6D2E46] flex items-center justify-between gap-1.5 flex-wrap">
+                  <span className="flex items-center gap-1.5">
+                    <Plus className="w-4 h-4 text-[#FF9A9A]" />
+                    <span>Upload & Add New Song to {draftStations[selectedStationIndex]?.name || 'Station'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = '#upload';
+                    }}
+                    className="px-2.5 py-1 rounded-xl bg-pink-100 hover:bg-pink-200 text-[#6D2E46] text-[11px] font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
+                  >
+                    <span>📱 Mobile Upload Link (#upload)</span>
+                  </button>
                 </h4>
 
                 <form onSubmit={handleAddSong} className="space-y-3">
@@ -1969,10 +1962,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="px-4 py-2 rounded-xl bg-[#FF9A9A] hover:bg-[#FF8282] text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-transform active:scale-95">
                         <Upload className="w-4 h-4 text-white" />
-                        <span>{newSongAudioUrl ? '✓ Choose Different MP3' : 'Select MP3 File to Upload'}</span>
+                        <span>Select Audio File(s) to Upload (Bulk Supported)</span>
                         <input
                           type="file"
-                          accept="audio/mp3,audio/*"
+                          accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg"
+                          multiple
                           onChange={handleSongFileSelect}
                           className="hidden"
                           disabled={isUploadingSong}

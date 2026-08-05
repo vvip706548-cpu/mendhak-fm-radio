@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
@@ -7,7 +8,99 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: "5mb" }));
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+  // API Endpoint to permanently store uploaded audio files and cover images in project assets
+  app.post("/api/upload-asset", async (req, res) => {
+    try {
+      const { fileData, fileName, folder } = req.body;
+      if (!fileData || !fileName) {
+        return res.status(400).json({ success: false, error: "Missing fileData or fileName" });
+      }
+
+      const targetSubfolder = (folder === "covers" || folder === "artwork") ? "covers" : "audio";
+      const relativeDir = path.join("public", "assets", targetSubfolder);
+      const absoluteDir = path.join(process.cwd(), relativeDir);
+
+      await fs.promises.mkdir(absoluteDir, { recursive: true });
+
+      // Clean filename
+      const sanitizedName = fileName.replace(/[^a-zA-Z0-9_.-]/g, "_");
+      const filePath = path.join(absoluteDir, sanitizedName);
+
+      const base64Data = fileData.replace(/^data:.*?;base64,/, "");
+      const buffer = Buffer.from(base64Data, "base64");
+
+      await fs.promises.writeFile(filePath, buffer);
+
+      // If dist folder exists, copy to dist so it is available immediately without rebuild
+      const distDir = path.join(process.cwd(), "dist", "assets", targetSubfolder);
+      if (fs.existsSync(path.join(process.cwd(), "dist"))) {
+        await fs.promises.mkdir(distDir, { recursive: true });
+        await fs.promises.writeFile(path.join(distDir, sanitizedName), buffer);
+      }
+
+      const publicUrl = `/assets/${targetSubfolder}/${sanitizedName}`;
+      console.log(`[Upload API] Saved asset to ${publicUrl} (${buffer.length} bytes)`);
+
+      return res.json({ success: true, url: publicUrl });
+    } catch (err: any) {
+      console.error("[Upload API] Error saving asset to disk:", err);
+      return res.status(500).json({ success: false, error: err?.message || "Failed to save file to disk" });
+    }
+  });
+
+  // API Endpoint to permanently save playlist metadata JSON in project assets
+  app.post("/api/save-playlist", async (req, res) => {
+    try {
+      const { stations, radioConfig, giftSettings } = req.body;
+      if (!stations) {
+        return res.status(400).json({ success: false, error: "Missing stations playlist metadata" });
+      }
+
+      const relativeDir = path.join("public", "assets");
+      const absoluteDir = path.join(process.cwd(), relativeDir);
+      await fs.promises.mkdir(absoluteDir, { recursive: true });
+
+      const playlistData = {
+        updatedAt: new Date().toISOString(),
+        stations,
+        radioConfig,
+        giftSettings,
+      };
+
+      const filePath = path.join(absoluteDir, "playlist.json");
+      await fs.promises.writeFile(filePath, JSON.stringify(playlistData, null, 2));
+
+      // Also sync dist if dist folder exists
+      if (fs.existsSync(path.join(process.cwd(), "dist"))) {
+        const distDir = path.join(process.cwd(), "dist", "assets");
+        await fs.promises.mkdir(distDir, { recursive: true });
+        await fs.promises.writeFile(path.join(distDir, "playlist.json"), JSON.stringify(playlistData, null, 2));
+      }
+
+      console.log("[Playlist API] Saved playlist.json metadata to public/assets/");
+      return res.json({ success: true, url: "/assets/playlist.json" });
+    } catch (err: any) {
+      console.error("[Playlist API] Error saving playlist metadata:", err);
+      return res.status(500).json({ success: false, error: err?.message || "Failed to save playlist JSON" });
+    }
+  });
+
+  // API Endpoint to retrieve playlist metadata JSON
+  app.get("/api/playlist", async (_req, res) => {
+    try {
+      const filePath = path.join(process.cwd(), "public", "assets", "playlist.json");
+      if (fs.existsSync(filePath)) {
+        const content = await fs.promises.readFile(filePath, "utf-8");
+        return res.json({ success: true, data: JSON.parse(content) });
+      }
+      return res.json({ success: false, message: "No custom playlist.json found" });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
 
   // API Endpoint for Mendhak AI Assistant
   app.post("/api/mendhak-ai", async (req, res) => {
