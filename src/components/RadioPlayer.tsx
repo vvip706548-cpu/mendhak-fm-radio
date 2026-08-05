@@ -44,6 +44,7 @@ import { SecretLettersModal } from './SecretLettersModal';
 import { MemoryScrapbookModal } from './MemoryScrapbookModal';
 import { LoveLetterModal } from './LoveLetterModal';
 import { MendhakFMIllustration } from './MendhakFMIllustration';
+import { HiddenNotesFeature } from './HiddenNotesFeature';
 
 interface RadioPlayerProps {
   settings: GiftSettings;
@@ -841,6 +842,13 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
             <Heart className="w-3.5 h-3.5 fill-current text-[#FF9A9A] group-hover:text-white" />
           </div>
         </motion.button>
+
+        {/* Hidden Digital Notes Feature on Stations */}
+        <HiddenNotesFeature
+          currentStation={activeStation}
+          stations={stations}
+          listenerName={settings?.listenerName}
+        />
 
         {/* Cassette & Now Playing Visualizer Panel or No Songs State */}
         {!hasUploadedSongs || !activeTrack ? (

@@ -111,6 +111,19 @@ export interface EmotionalMessageItem {
   triggerAfterSongIndex: number;
 }
 
+export interface HiddenStationNote {
+  id: string;
+  stationId: string; // Station ID (e.g. 'st-1', 'st-2') or 'all'
+  stationName?: string;
+  stationFrequency?: number;
+  authorName: string;
+  message: string;
+  hint?: string;
+  iconStyle?: 'envelope' | 'heart' | 'key' | 'clover' | 'star' | 'sparkle' | 'frog';
+  createdAt: string;
+  likesCount?: number;
+}
+
 export interface SongRequest {
   id?: string;
   title: string;

@@ -238,6 +238,32 @@ class AudioSynth {
   /**
    * Continuous soft background music box melody for reading love letters
    */
+  public playDiscoveryChime() {
+    this.initContext();
+    if (!this.ctx || !this.masterGain) return;
+
+    const now = this.ctx.currentTime;
+    const chimeFreqs = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+    chimeFreqs.forEach((freq, idx) => {
+      const startTime = now + idx * 0.1;
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, startTime);
+
+      gain.gain.setValueAtTime(0, startTime);
+      gain.gain.linearRampToValueAtTime(0.12, startTime + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.8);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+
+      osc.start(startTime);
+      osc.stop(startTime + 0.85);
+    });
+  }
+
   public startSoftLetterMusic(preset: string = 'soft_piano') {
     this.initContext();
     this.stopSoftLetterMusic();

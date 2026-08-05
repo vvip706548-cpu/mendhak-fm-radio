@@ -36,6 +36,7 @@ import {
   AppearanceConfig,
   GiftSettings,
   SongRequest,
+  HiddenStationNote,
 } from '../types';
 
 export enum OperationType {
@@ -521,6 +522,241 @@ export async function deleteSongRequest(requestId: string): Promise<boolean> {
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `requests/${requestId}`);
+    return false;
+  }
+}
+
+const DEFAULT_HIDDEN_NOTES: HiddenStationNote[] = [
+  {
+    id: 'note-default-1',
+    stationId: 'st-1',
+    stationName: 'Midnight Lofi Chill',
+    stationFrequency: 88.5,
+    authorName: 'Mendhak 🐸',
+    message: 'I left this note while listening under the starry sky. Remember, you are loved more than you know!',
+    hint: 'Look near the tuning dial under the stars 🌌',
+    iconStyle: 'frog',
+    createdAt: new Date().toISOString(),
+    likesCount: 12,
+  },
+  {
+    id: 'note-default-2',
+    stationId: 'st-2',
+    stationName: 'Morning Dew Lofi',
+    stationFrequency: 94.3,
+    authorName: 'Secret Admirer 💕',
+    message: 'A quiet morning coffee tastes better when I think of your smile. Have a beautiful day!',
+    hint: 'Warm coffee vibes ☕',
+    iconStyle: 'heart',
+    createdAt: new Date().toISOString(),
+    likesCount: 8,
+  },
+  {
+    id: 'note-default-3',
+    stationId: 'st-3',
+    stationName: 'Rainy Day Lofi Beats',
+    stationFrequency: 98.7,
+    authorName: 'Raindrop Whisperer 🌧️',
+    message: 'When it rains, look for rainbows. When it is dark, look for stars. Keep smiling!',
+    hint: 'Listen closely to the gentle raindrops...',
+    iconStyle: 'clover',
+    createdAt: new Date().toISOString(),
+    likesCount: 15,
+  },
+  {
+    id: 'note-default-4',
+    stationId: 'st-4',
+    stationName: 'Golden Hour Sunset Lofi',
+    stationFrequency: 101.2,
+    authorName: 'Sunset Wanderer 🌅',
+    message: 'You found my secret golden key! 🔑 May all your warm wishes come true tonight.',
+    hint: 'Glowing in the golden sunset warmth',
+    iconStyle: 'key',
+    createdAt: new Date().toISOString(),
+    likesCount: 20,
+  },
+  {
+    id: 'note-default-5',
+    stationId: 'st-5',
+    stationName: 'Nostalgia & Romance Lofi',
+    stationFrequency: 107.9,
+    authorName: 'Your RJ Host 🎙️',
+    message: 'Some songs were written just for us. Keep listening to our special frequency!',
+    hint: 'A sweet letter hidden in the vintage airwaves 📻',
+    iconStyle: 'envelope',
+    createdAt: new Date().toISOString(),
+    likesCount: 25,
+  },
+];
+
+// Submit a new Hidden Station Note to Firestore
+export async function submitHiddenNote(data: {
+  stationId: string;
+  stationName?: string;
+  stationFrequency?: number;
+  authorName: string;
+  message: string;
+  hint?: string;
+  iconStyle?: HiddenStationNote['iconStyle'];
+}): Promise<boolean> {
+  const createdAt = new Date().toISOString();
+  const noteData: Omit<HiddenStationNote, 'id'> = {
+    stationId: data.stationId || 'all',
+    stationName: data.stationName || 'Mendhak FM',
+    stationFrequency: data.stationFrequency || 98.5,
+    authorName: data.authorName.trim() || 'Anonymous Listener',
+    message: data.message.trim(),
+    hint: data.hint?.trim() || '',
+    iconStyle: data.iconStyle || 'envelope',
+    createdAt,
+    likesCount: 0,
+  };
+
+  if (!db) {
+    try {
+      const local: HiddenStationNote[] = JSON.parse(
+        localStorage.getItem('mendhak_hidden_notes') || JSON.stringify(DEFAULT_HIDDEN_NOTES)
+      );
+      const newNote: HiddenStationNote = {
+        id: `note-${Date.now()}`,
+        ...noteData,
+      };
+      local.unshift(newNote);
+      localStorage.setItem('mendhak_hidden_notes', JSON.stringify(local));
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  try {
+    const newDocRef = doc(collection(db, 'hidden_notes'));
+    await setDoc(newDocRef, noteData);
+
+    try {
+      const local: HiddenStationNote[] = JSON.parse(
+        localStorage.getItem('mendhak_hidden_notes') || JSON.stringify(DEFAULT_HIDDEN_NOTES)
+      );
+      local.unshift({ id: newDocRef.id, ...noteData });
+      localStorage.setItem('mendhak_hidden_notes', JSON.stringify(local));
+    } catch {}
+
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'hidden_notes');
+    try {
+      const local: HiddenStationNote[] = JSON.parse(
+        localStorage.getItem('mendhak_hidden_notes') || JSON.stringify(DEFAULT_HIDDEN_NOTES)
+      );
+      local.unshift({ id: `note-${Date.now()}`, ...noteData });
+      localStorage.setItem('mendhak_hidden_notes', JSON.stringify(local));
+    } catch {}
+    return true;
+  }
+}
+
+// Subscribe to real-time Hidden Station Notes
+export function subscribeToHiddenNotes(
+  onUpdate: (notes: HiddenStationNote[]) => void
+): () => void {
+  const getLocalNotes = (): HiddenStationNote[] => {
+    try {
+      const stored = localStorage.getItem('mendhak_hidden_notes');
+      if (!stored) {
+        localStorage.setItem('mendhak_hidden_notes', JSON.stringify(DEFAULT_HIDDEN_NOTES));
+        return DEFAULT_HIDDEN_NOTES;
+      }
+      return JSON.parse(stored);
+    } catch {
+      return DEFAULT_HIDDEN_NOTES;
+    }
+  };
+
+  if (!db) {
+    onUpdate(getLocalNotes());
+    return () => {};
+  }
+
+  try {
+    const notesQuery = query(collection(db, 'hidden_notes'), orderBy('createdAt', 'desc'));
+    return onSnapshot(
+      notesQuery,
+      (snapshot) => {
+        const items: HiddenStationNote[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          items.push({
+            id: docSnap.id,
+            stationId: d.stationId || 'all',
+            stationName: d.stationName || 'Mendhak FM',
+            stationFrequency: d.stationFrequency || 98.5,
+            authorName: d.authorName || 'Anonymous',
+            message: d.message || '',
+            hint: d.hint || '',
+            iconStyle: d.iconStyle || 'envelope',
+            createdAt: d.createdAt || new Date().toISOString(),
+            likesCount: d.likesCount || 0,
+          });
+        });
+
+        if (items.length === 0) {
+          onUpdate(getLocalNotes());
+        } else {
+          localStorage.setItem('mendhak_hidden_notes', JSON.stringify(items));
+          onUpdate(items);
+        }
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, 'hidden_notes');
+        onUpdate(getLocalNotes());
+      }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'hidden_notes');
+    onUpdate(getLocalNotes());
+    return () => {};
+  }
+}
+
+// Like/Heart a Hidden Note
+export async function likeHiddenNote(noteId: string): Promise<boolean> {
+  try {
+    if (db && noteId && !noteId.startsWith('note-default-')) {
+      const noteRef = doc(db, 'hidden_notes', noteId);
+      const snap = await getDoc(noteRef);
+      if (snap.exists()) {
+        const currentLikes = snap.data().likesCount || 0;
+        await updateDoc(noteRef, { likesCount: currentLikes + 1 });
+      }
+    }
+    const local: HiddenStationNote[] = JSON.parse(
+      localStorage.getItem('mendhak_hidden_notes') || JSON.stringify(DEFAULT_HIDDEN_NOTES)
+    );
+    const updated = local.map((n) =>
+      n.id === noteId ? { ...n, likesCount: (n.likesCount || 0) + 1 } : n
+    );
+    localStorage.setItem('mendhak_hidden_notes', JSON.stringify(updated));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `hidden_notes/${noteId}`);
+    return false;
+  }
+}
+
+// Delete a Hidden Note (Admin or Owner)
+export async function deleteHiddenNote(noteId: string): Promise<boolean> {
+  try {
+    if (db && noteId && !noteId.startsWith('note-default-')) {
+      await deleteDoc(doc(db, 'hidden_notes', noteId));
+    }
+    const local: HiddenStationNote[] = JSON.parse(
+      localStorage.getItem('mendhak_hidden_notes') || JSON.stringify(DEFAULT_HIDDEN_NOTES)
+    );
+    const updated = local.filter((n) => n.id !== noteId);
+    localStorage.setItem('mendhak_hidden_notes', JSON.stringify(updated));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `hidden_notes/${noteId}`);
     return false;
   }
 }

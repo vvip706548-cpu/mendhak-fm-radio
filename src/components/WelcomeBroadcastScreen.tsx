@@ -1,28 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Heart, Sparkles, ChevronRight, Volume2 } from 'lucide-react';
 import { audioSynth } from '../utils/audioSynth';
+import { useTimeTheme } from '../context/TimeThemeContext';
 
 interface WelcomeBroadcastScreenProps {
   onWelcomeComplete: () => void;
+  listenerName?: string;
 }
-
-const WELCOME_SENTENCES = [
-  "Hello Mendhak... 🐸💛",
-  "Welcome to your private radio.",
-  "This isn't just music.",
-  "Every song here was chosen especially for you.",
-  "Every pause holds a memory.",
-  "Every lyric says something I couldn't always express.",
-  "Take a deep breath...",
-  "Smile...",
-  "Enjoy your private broadcast."
-];
 
 export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
   onWelcomeComplete,
+  listenerName = 'my love',
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
+  const { activePeriod, activeTheme } = useTimeTheme();
+
+  const dynamicGreeting = useMemo(() => {
+    switch (activePeriod) {
+      case 'morning':
+        return `Good Morning, ${listenerName} 🌅💛`;
+      case 'afternoon':
+        return `Good Afternoon, ${listenerName} ☀️💛`;
+      case 'evening':
+        return `Good Evening, ${listenerName} 🌇💛`;
+      case 'night':
+      default:
+        return `Goodnight, ${listenerName} 🌙💛`;
+    }
+  }, [activePeriod, listenerName]);
+
+  const welcomeSentences = useMemo(() => {
+    return [
+      dynamicGreeting,
+      "Welcome to your private radio.",
+      "This isn't just music.",
+      "Every song here was chosen especially for you.",
+      "Every pause holds a memory.",
+      "Every lyric says something I couldn't always express.",
+      "Take a deep breath...",
+      "Smile...",
+      "Enjoy your private broadcast."
+    ];
+  }, [dynamicGreeting]);
 
   useEffect(() => {
     // Play a gentle chime tone for each sentence
@@ -30,7 +50,7 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
 
     const timer = setInterval(() => {
       setCurrentIndex((prev) => {
-        if (prev < WELCOME_SENTENCES.length - 1) {
+        if (prev < welcomeSentences.length - 1) {
           audioSynth.playChimeEffect();
           return prev + 1;
         } else {
@@ -45,10 +65,10 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
     }, 3200);
 
     return () => clearInterval(timer);
-  }, [onWelcomeComplete]);
+  }, [onWelcomeComplete, welcomeSentences.length]);
 
   const handleNext = () => {
-    if (currentIndex < WELCOME_SENTENCES.length - 1) {
+    if (currentIndex < welcomeSentences.length - 1) {
       audioSynth.playChimeEffect();
       setCurrentIndex((prev) => prev + 1);
     } else {
@@ -69,11 +89,11 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
         exit={{ opacity: 0, y: -20 }}
         transition={{ duration: 0.6 }}
       >
-        {/* Top Radio Badge */}
+        {/* Top Radio Badge with Time Theme Icon */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/80 border border-[#FFD6E7] shadow-xs">
-          <span className="w-2 h-2 rounded-full bg-[#FF9A9A] animate-ping" />
+          <span className="text-sm">{activeTheme.icon}</span>
           <span className="text-[11px] font-bold uppercase tracking-widest text-[#8B7368]">
-            Private Message Broadcast ({currentIndex + 1}/{WELCOME_SENTENCES.length})
+            {activeTheme.label} Broadcast ({currentIndex + 1}/{welcomeSentences.length})
           </span>
         </div>
 
@@ -89,7 +109,7 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
               className="text-center"
             >
               <p className="text-2xl sm:text-3xl font-serif-love text-[#5A4A42] leading-relaxed font-normal drop-shadow-xs">
-                {WELCOME_SENTENCES[currentIndex]}
+                {welcomeSentences[currentIndex]}
               </p>
             </motion.div>
           </AnimatePresence>
@@ -99,7 +119,7 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
         <div className="w-full space-y-4">
           {/* Sentence Progress Dots */}
           <div className="flex justify-center items-center gap-1.5">
-            {WELCOME_SENTENCES.map((_, i) => (
+            {welcomeSentences.map((_, i) => (
               <div
                 key={i}
                 className={`h-1.5 rounded-full transition-all duration-500 ${
@@ -118,7 +138,7 @@ export const WelcomeBroadcastScreen: React.FC<WelcomeBroadcastScreenProps> = ({
             className="w-full py-3 px-5 rounded-2xl bg-white/80 hover:bg-white border border-[#FFD6E7] text-xs font-bold text-[#6D2E46] flex items-center justify-center gap-2 shadow-xs transition-transform active:scale-95 cursor-pointer"
           >
             <span>
-              {currentIndex === WELCOME_SENTENCES.length - 1
+              {currentIndex === welcomeSentences.length - 1
                 ? 'Open Love Radio 📻'
                 : 'Next Message 💖'}
             </span>

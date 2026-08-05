@@ -1,10 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { Sparkles, Heart, Radio, Play, Shield } from 'lucide-react';
 import { GiftSettings, RadioConfig } from '../types';
 import { audioSynth } from '../utils/audioSynth';
 import { MendhakFMIllustration } from './MendhakFMIllustration';
 import vintageRadioImg from '../assets/images/vintage_love_radio_1785687408131.jpg';
+import { useTimeTheme } from '../context/TimeThemeContext';
 
 interface LandingPageProps {
   onStartListening: () => void;
@@ -23,6 +24,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [imgError, setImgError] = useState<boolean>(false);
   const initialCover = radioConfig?.appearance?.radioArtworkUrl || '/assets/default-cover.png';
   const [currentCoverSrc, setCurrentCoverSrc] = useState<string>(initialCover);
+  const { activePeriod, activeTheme } = useTimeTheme();
+
+  const dynamicGreeting = useMemo(() => {
+    const name = settings?.listenerName || 'my love';
+    switch (activePeriod) {
+      case 'morning':
+        return `Good Morning, ${name} 🌅`;
+      case 'afternoon':
+        return `Good Afternoon, ${name} ☀️`;
+      case 'evening':
+        return `Good Evening, ${name} 🌇`;
+      case 'night':
+      default:
+        return `Goodnight, ${name} 🌙`;
+    }
+  }, [activePeriod, settings?.listenerName]);
 
   const handleImageError = () => {
     if (currentCoverSrc !== '/assets/default-cover.png') {
@@ -79,13 +96,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       >
         {/* Subtle Decorative Top Tag */}
         <motion.div
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFD6E7]/80 text-[#9C3D5A] text-xs font-semibold tracking-wider uppercase mb-5 border border-white/90 shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFD6E7]/90 text-[#9C3D5A] text-xs font-bold tracking-wide mb-5 border border-white/90 shadow-xs"
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
         >
           <Radio className="w-3.5 h-3.5 animate-pulse text-[#FF9A9A]" />
-          <span>{radioConfig.onAirText || 'LIVE BROADCAST'} 🐸❤️🐥</span>
+          <span>{dynamicGreeting}</span>
         </motion.div>
 
         {/* Vintage-Inspired Radio Illustration Container */}

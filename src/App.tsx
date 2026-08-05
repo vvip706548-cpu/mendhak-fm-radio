@@ -240,6 +240,7 @@ function MainAppContent() {
           >
             <WelcomeBroadcastScreen
               onWelcomeComplete={() => setCurrentView('player')}
+              listenerName={giftSettings.listenerName}
             />
           </motion.div>
         )}
