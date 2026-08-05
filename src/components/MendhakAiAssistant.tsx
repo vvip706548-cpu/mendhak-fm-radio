@@ -407,19 +407,83 @@ export const MendhakAiAssistant: React.FC<MendhakAiAssistantProps> = ({
         localTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
-      const res = await fetch('/api/mendhak-ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: text.trim(),
-          history: messages.map((m) => ({ sender: m.sender, text: m.text })),
-          context: contextPayload,
-          customApiKey: activeApiKey || undefined,
-        }),
-      });
+      let res: Response;
+      try {
+        console.log(`[Mendhak AI Client] Sending prompt to /api/mendhak-ai. Custom Key Provided: ${Boolean(activeApiKey)}`);
+        res = await fetch('/api/mendhak-ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: text.trim(),
+            history: messages.map((m) => ({ sender: m.sender, text: m.text })),
+            context: contextPayload,
+            customApiKey: activeApiKey || undefined,
+          }),
+        });
+      } catch (fetchErr: any) {
+        console.error('[Mendhak AI Client] Network fetch error:', fetchErr);
+        setIsTyping(false);
+        const aiMsg: Message = {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: `⚠️ **Server Connection Error**\n\nUnable to reach Mendhak AI server: ${fetchErr?.message || 'Network request failed'}. Please check your internet connection or server status.`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, aiMsg]);
+        triggerHaptic('double');
+        return;
+      }
 
-      const data = await res.json();
+      console.log(`[Mendhak AI Client] Response Status: ${res.status} ${res.statusText}`);
+
+      // Read response as text first to safely check for empty response body and avoid "Unexpected end of JSON input"
+      const responseText = await res.text();
+      console.log(`[Mendhak AI Client] Raw Response Text (${responseText?.length || 0} chars):`, responseText);
+
+      if (!responseText || !responseText.trim()) {
+        setIsTyping(false);
+        const aiMsg: Message = {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: `⚠️ **Empty Response (HTTP ${res.status})**\n\nThe server returned an empty response body. Please check your Gemini API key in Settings ⚙️.`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, aiMsg]);
+        triggerHaptic('double');
+        return;
+      }
+
+      let data: any = null;
+      try {
+        data = JSON.parse(responseText);
+      } catch (jsonErr: any) {
+        console.error('[Mendhak AI Client] JSON Parse Error:', jsonErr, 'Raw Text:', responseText);
+        setIsTyping(false);
+        const aiMsg: Message = {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: `⚠️ **Invalid Server Response (HTTP ${res.status})**\n\nThe server returned non-JSON output:\n\`\`\`\n${responseText.slice(0, 300)}\n\`\`\``,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, aiMsg]);
+        triggerHaptic('double');
+        return;
+      }
+
       setIsTyping(false);
+
+      if (!res.ok) {
+        const errMsg = data?.error || data?.message || `HTTP ${res.status} ${res.statusText}`;
+        const aiMsg: Message = {
+          id: (Date.now() + 1).toString(),
+          sender: 'ai',
+          text: `⚠️ **Gemini API Error (HTTP ${res.status})**\n\n${errMsg}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, aiMsg]);
+        triggerHaptic('double');
+        return;
+      }
 
       if (data && data.success && data.text) {
         let rawReply = data.text;
@@ -458,24 +522,23 @@ export const MendhakAiAssistant: React.FC<MendhakAiAssistantProps> = ({
           setTimeout(() => speakMessageText(aiMsg.id, rawReply), 300);
         }
       } else {
-        // STRICTLY NO FAKE REPLIES: Display real explanation of API issue!
         const errDetail = data?.error || 'Gemini API key is not configured or server failed to respond.';
         const aiMsg: Message = {
           id: (Date.now() + 1).toString(),
           sender: 'ai',
-          text: `⚠️ **Gemini API Unavailable**\n\n${errDetail}\n\n*Tap ⚙️ Settings at the top right to verify or update your Gemini API key.*`,
+          text: `⚠️ **Gemini API Issue**\n\n${errDetail}\n\n*Tap ⚙️ Settings at the top right to verify or update your Gemini API key.*`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
         setMessages((prev) => [...prev, aiMsg]);
         triggerHaptic('double');
       }
     } catch (err: any) {
-      console.error('[Mendhak AI Client] Connection or API call error:', err);
+      console.error('[Mendhak AI Client] Unexpected error:', err);
       setIsTyping(false);
       const aiMsg: Message = {
         id: (Date.now() + 1).toString(),
         sender: 'ai',
-        text: `⚠️ **Server Connection Error**\n\nUnable to reach Mendhak AI server: ${err?.message || 'Network error'}. Please check your connection or Gemini API Key in Settings ⚙️.`,
+        text: `⚠️ **Unexpected Error**\n\n${err?.message || 'An error occurred while processing your request'}.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, aiMsg]);

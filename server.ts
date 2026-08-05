@@ -184,30 +184,48 @@ CORE PERSONALITY & RULES:
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.6-flash',
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.85,
-        },
-      });
+      // Try Gemini models in order of preference (prefer gemini-2.5-flash)
+      const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-3.6-flash'];
+      let generatedText = '';
+      let lastErrorMsg = '';
 
-      const text = response.text;
-      if (!text) {
+      for (const modelName of modelsToTry) {
+        try {
+          console.log(`[Mendhak AI Server] Attempting generateContent with model "${modelName}"...`);
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction,
+              temperature: 0.85,
+            },
+          });
+
+          if (response && response.text) {
+            generatedText = response.text;
+            console.log(`[Mendhak AI Server] Model "${modelName}" generated response successfully (${generatedText.length} chars).`);
+            break;
+          }
+        } catch (modelErr: any) {
+          lastErrorMsg = modelErr?.message || String(modelErr);
+          console.warn(`[Mendhak AI Server] Model "${modelName}" failed: ${lastErrorMsg}`);
+        }
+      }
+
+      if (!generatedText) {
+        console.error("[Mendhak AI Server] All Gemini models failed to generate output.");
         return res.status(200).json({
           success: false,
-          error: "Gemini API returned an empty response. Please try again.",
+          error: `Gemini API Error: ${lastErrorMsg || "Failed to generate AI response from Gemini models"}. Please check your API key status or quota.`,
         });
       }
 
-      console.log(`[Mendhak AI Server] Gemini response generated successfully (${text.length} chars).`);
-      return res.json({ success: true, text });
+      return res.json({ success: true, text: generatedText });
     } catch (error: any) {
-      console.error("[Mendhak AI Server] Gemini API Execution Error:", error);
+      console.error("[Mendhak AI Server] Gemini Endpoint Execution Error:", error);
       return res.status(200).json({
         success: false,
-        error: `Gemini API Error: ${error?.message || "Failed to generate AI response"}. Please check API key status.`,
+        error: `Gemini Server Error: ${error?.message || "Failed to execute request"}. Please check API key configuration.`,
       });
     }
   });
