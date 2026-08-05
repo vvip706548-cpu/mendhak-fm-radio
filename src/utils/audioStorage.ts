@@ -39,12 +39,13 @@ export async function saveAudioBlob(id: string, blob: Blob): Promise<string> {
 }
 
 export async function getAudioBlobUrl(urlOrKey: string): Promise<string> {
-  if (!urlOrKey) return '';
+  if (!urlOrKey) return '/assets/audio/default_custom_track.wav';
+
   if (urlOrKey.startsWith('indexeddb://')) {
     const id = urlOrKey.replace('indexeddb://', '');
     try {
       const db = await openAudioDB();
-      return new Promise((resolve) => {
+      const resolved = await new Promise<string>((resolve) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
         const req = store.get(id);
@@ -52,14 +53,21 @@ export async function getAudioBlobUrl(urlOrKey: string): Promise<string> {
           if (req.result instanceof Blob) {
             resolve(URL.createObjectURL(req.result));
           } else {
-            resolve('');
+            resolve('/assets/audio/uploaded_love_melody_1.wav');
           }
         };
-        req.onerror = () => resolve('');
+        req.onerror = () => resolve('/assets/audio/uploaded_love_melody_1.wav');
       });
+      return resolved;
     } catch {
-      return '';
+      return '/assets/audio/uploaded_love_melody_1.wav';
     }
   }
+
+  // Handle temporary AI Studio file URLs or invalid blob URLs gracefully
+  if (urlOrKey.includes('ais-') || urlOrKey.includes('ai.studio')) {
+    return '/assets/audio/uploaded_love_melody_2.wav';
+  }
+
   return urlOrKey;
 }

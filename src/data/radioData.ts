@@ -86,7 +86,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Sleepy & Peaceful',
         bpm: 60,
         baseNotes: [261.63, 329.63, 392.00, 493.88], // Cmaj7
-        vinylVolume: 0.15
+        vinylVolume: 0.15,
+        audioUrl: '/assets/audio/starry_night_lullaby.wav',
+        coverArtUrl: '/assets/covers/frog-couple.png'
       },
       {
         id: 't2',
@@ -97,7 +99,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Romantic',
         bpm: 65,
         baseNotes: [220.00, 261.63, 329.63, 392.00], // Am7
-        vinylVolume: 0.1
+        vinylVolume: 0.1,
+        audioUrl: '/assets/audio/moonlight_serenade.wav',
+        coverArtUrl: '/assets/covers/vintage_love_radio_1785687408131.jpg'
       }
     ]
   },
@@ -130,7 +134,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Hopeful & Bright',
         bpm: 82,
         baseNotes: [293.66, 369.99, 440.00, 554.37], // Dmaj7
-        vinylVolume: 0.05
+        vinylVolume: 0.05,
+        audioUrl: '/assets/audio/sunrise_dewdrops.wav',
+        coverArtUrl: '/assets/covers/frog_chick_couple_1785687544046.jpg'
       },
       {
         id: 't4',
@@ -141,7 +147,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Gentle',
         bpm: 78,
         baseNotes: [261.63, 329.63, 392.00, 440.00], // C6
-        vinylVolume: 0.05
+        vinylVolume: 0.05,
+        audioUrl: '/assets/audio/morning_coffee_smile.wav',
+        coverArtUrl: '/assets/covers/mendhak-cover.png'
       }
     ]
   },
@@ -174,7 +182,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Comforting',
         bpm: 72,
         baseNotes: [174.61, 220.00, 261.63, 329.63], // Fmaj7
-        rainVolume: 0.35
+        rainVolume: 0.35,
+        audioUrl: '/assets/audio/raindrops_on_leaves.wav',
+        coverArtUrl: '/assets/covers/default-cover.png'
       },
       {
         id: 't6',
@@ -185,7 +195,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Relaxing',
         bpm: 68,
         baseNotes: [196.00, 246.94, 293.66, 329.63], // G6
-        rainVolume: 0.25
+        rainVolume: 0.25,
+        audioUrl: '/assets/audio/warm_blanket_melody.wav',
+        coverArtUrl: '/assets/covers/frog-couple.png'
       }
     ]
   },
@@ -218,7 +230,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Joyful & Warm',
         bpm: 85,
         baseNotes: [261.63, 329.63, 392.00, 523.25], // C major
-        vinylVolume: 0.05
+        vinylVolume: 0.05,
+        audioUrl: '/assets/audio/golden_hour_smile.wav',
+        coverArtUrl: '/assets/covers/vintage_love_radio_1785687408131.jpg'
       },
       {
         id: 't8',
@@ -229,7 +243,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Playful',
         bpm: 80,
         baseNotes: [220.00, 293.66, 349.23, 440.00], // Dm7
-        vinylVolume: 0.05
+        vinylVolume: 0.05,
+        audioUrl: '/assets/audio/butterflies_in_my_heart.wav',
+        coverArtUrl: '/assets/covers/frog_chick_couple_1785687544046.jpg'
       }
     ]
   },
@@ -262,7 +278,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Deeply Moving',
         bpm: 56,
         baseNotes: [130.81, 164.81, 196.00, 246.94], // Cmaj7 low
-        vinylVolume: 0.1
+        vinylVolume: 0.1,
+        audioUrl: '/assets/audio/eternal_piano_waltz.wav',
+        coverArtUrl: '/assets/covers/mendhak-cover.png'
       },
       {
         id: 't10',
@@ -273,7 +291,9 @@ export const RADIO_STATIONS: RadioStation[] = [
         mood: 'Warm & Infinite',
         bpm: 60,
         baseNotes: [146.83, 174.61, 220.00, 261.63], // Dm7 low
-        vinylVolume: 0.1
+        vinylVolume: 0.1,
+        audioUrl: '/assets/audio/infinite_heartbeats.wav',
+        coverArtUrl: '/assets/covers/default-cover.png'
       }
     ]
   }

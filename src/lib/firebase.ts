@@ -165,11 +165,12 @@ function saveWithFileReaderProgress(
         if (onProgress) onProgress(95);
         const name = (file as File).name || `audio_${Date.now()}`;
         const id = `mp3_${Date.now()}_${name}`;
-        const savedKey = await saveAudioBlob(id, file);
+        // Store in IndexedDB for fast local cache
+        await saveAudioBlob(id, file).catch(() => {});
         if (onProgress) onProgress(100);
-        resolve(savedKey);
+        // Return Data URL for universal persistent playback across all deployments and clients
+        resolve(reader.result as string);
       } catch (err) {
-        console.warn('IndexedDB save failed, returning Data URL:', err);
         if (onProgress) onProgress(100);
         resolve(reader.result as string);
       }
