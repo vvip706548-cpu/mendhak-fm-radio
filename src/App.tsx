@@ -240,6 +240,7 @@ function MainAppContent() {
         currentStation={stations[0]}
         giftSettings={giftSettings}
         isPwaBannerVisible={isPwaBannerVisible}
+        onStartListening={() => setCurrentView('player')}
       />
 
       {/* Main Screen Transition Container */}

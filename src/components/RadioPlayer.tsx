@@ -279,6 +279,43 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
 
   const activeStation = stations[currentStationIndex] || stations[0];
   const fullPlaylist = activeStation?.playlist || [];
+
+  // Auto Play Event Listener for Mendhak AI Assistant
+  useEffect(() => {
+    const handlePlayTrackEvent = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      const query = customEvent.detail?.query || customEvent.detail?.trackId || customEvent.detail?.songTitle;
+      if (!query) return;
+
+      const lowerQuery = String(query).toLowerCase();
+      
+      // Search across all stations for a matching song
+      for (let sIdx = 0; sIdx < stations.length; sIdx++) {
+        const st = stations[sIdx];
+        const pl = st.playlist || [];
+        const tIdx = pl.findIndex(
+          (t) =>
+            t.id === query ||
+            t.title.toLowerCase().includes(lowerQuery) ||
+            lowerQuery.includes(t.title.toLowerCase()) ||
+            t.artist.toLowerCase().includes(lowerQuery)
+        );
+        if (tIdx !== -1) {
+          console.log(`[Mendhak FM Player] Auto-playing requested track: "${pl[tIdx].title}" on station ${st.name}`);
+          setCurrentStationIndex(sIdx);
+          setCurrentTrackIndex(tIdx);
+          setShowIntroVoice(false);
+          setIsPlaying(true);
+          audioSynth.playChimeEffect();
+          confetti({ particleCount: 35, spread: 65, colors: ['#FF9A9A', '#FFD6E7', '#FFF3B0'] });
+          break;
+        }
+      }
+    };
+
+    window.addEventListener('mendhak_play_track', handlePlayTrackEvent);
+    return () => window.removeEventListener('mendhak_play_track', handlePlayTrackEvent);
+  }, [stations]);
   
   // Filter playlist to ONLY songs with audioUrl (uploaded MP3 songs)
   const playlist = fullPlaylist.filter((track) => track.audioUrl && track.audioUrl.length > 0);

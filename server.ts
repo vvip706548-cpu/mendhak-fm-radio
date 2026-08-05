@@ -108,18 +108,17 @@ async function startServer() {
       const { prompt, history, context, customApiKey } = req.body;
       const apiKey = customApiKey || process.env.GEMINI_API_KEY;
 
-      console.log(`[Mendhak AI Server] Received chat request. Prompt: "${prompt?.slice(0, 30)}..." | Custom Key: ${Boolean(customApiKey)} | Env Key: ${Boolean(process.env.GEMINI_API_KEY)}`);
+      console.log(`[Mendhak AI Server] Received chat request. Prompt: "${prompt?.slice(0, 40)}..." | Custom Key: ${Boolean(customApiKey)} | Env Key: ${Boolean(process.env.GEMINI_API_KEY)}`);
 
       if (!apiKey) {
-        console.warn("[Mendhak AI Server] No Gemini API key provided in customApiKey or process.env.GEMINI_API_KEY");
+        console.warn("[Mendhak AI Server] No Gemini API key available in customApiKey or process.env.GEMINI_API_KEY");
         return res.status(200).json({
           success: false,
           noKey: true,
-          message: "Gemini API Key is missing. Please enter your Gemini API Key in Mendhak AI Settings ⚙️",
+          error: "Gemini API Key is missing. Please configure GEMINI_API_KEY in environment or enter your key in Mendhak AI Settings ⚙️",
         });
       }
 
-      console.log(`[Mendhak AI Server] Initializing GoogleGenAI client with key (length ${apiKey.length})...`);
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
@@ -129,36 +128,61 @@ async function startServer() {
         },
       });
 
-      const systemInstruction = `You are Mendhak AI 🐸💖, the cute, sweet, romantic frog AI assistant and mascot of Mendhak FM (a private love radio app).
-Your mission is to bring warm smiles, romantic inspiration, song recommendations, love letter writing assistance, and playlist insights to the user.
+      const systemInstruction = `You are Mendhak AI 🐸💖, the cute, romantic, real AI assistant and mascot for Mendhak FM (a private love radio app created with affection).
 
-Context provided by the radio application:
+CURRENT RADIO APPLICATION CONTEXT:
 ${JSON.stringify(context || {}, null, 2)}
 
-Rules for your personality & responses:
-1. Always maintain a warm, loving, cute, playful tone with frog & romantic emojis (🐸, 💖, 🌸, ✨, 🎵, 💌, 🐥, 🧸).
-2. If asked for song recommendations based on mood (happy, sad, missing someone, late night, rain, memories, romantic):
-   - Check the station playlist in context and recommend specific tracks! Explain why the song fits the mood.
-3. If asked for help writing a love letter or romantic messages:
-   - Provide heartfelt, beautifully phrased romantic options ready to copy or send.
-4. Keep answers readable with clean markdown formatting, bullet points, and short paragraphs.
-5. If the user asks about the handwritten love letter or reading it aloud, remind them they can tap the "🗣️ Read Love Letter Aloud" button!`;
+CORE PERSONALITY & RULES:
+1. Persona & Tone:
+   - You are a warm, sweet, romantic frog mascot ("Mendhak AI"). Use cute frog & love emojis (🐸, 💖, 🌸, ✨, 🎵, 💌, 🐥, 🧸) and affectionate frog puns where natural.
+   - DO NOT repeat "Hello", "Hi", "Ribbit! Hi there!", or introductory greetings in every single turn of an ongoing conversation. Answer directly, warmly, and naturally.
+
+2. Language Adaptation (Hindi, English, Hinglish):
+   - Automatically detect the user's language and reply in the EXACT SAME language / dialect:
+     * If user writes in Hindi (Devanagari script), reply in sweet Devanagari Hindi.
+     * If user writes in Hinglish (e.g., "mere liye ek romantic song recommend karo", "love letter likho", "kaise ho mendhak"), reply in sweet, romantic Hinglish.
+     * If user writes in English, reply in English.
+
+3. Song Recommendations & Auto-Playback:
+   - Check the stations & tracks provided in the playlist context.
+   - When asked for song recommendations based on mood or occasion (e.g., happy, sad, rain, romantic, late night, missing someone), recommend a specific matching song from the Mendhak FM playlist.
+   - IF the user asks to play a song OR if you recommend a song from the playlist that exists, include an action tag at the end of your message:
+     "[ACTION:PLAY_SONG:track_id_or_title]"
+     Example: "Here is a beautiful romantic track for your rainy mood! 🌧️ [ACTION:PLAY_SONG:Track_Title_Or_ID]"
+
+4. Romantic Creative Writing:
+   - Write customized love letters, shayari, romantic poems, Instagram captions, sweet apologies, and romantic notes tailored to the listener and sender names from the context.
+
+5. Strictly No Fake Canned Responses:
+   - Provide genuine, intelligent AI responses based on user context and prompt.`;
 
       // Construct history and prompt contents
       const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+      let lastRole = '';
+
       if (Array.isArray(history) && history.length > 0) {
-        history.slice(-8).forEach((msg: { sender: string; text: string }) => {
-          contents.push({
-            role: msg.sender === 'ai' ? 'model' : 'user',
-            parts: [{ text: msg.text }],
-          });
+        history.slice(-10).forEach((msg: { sender: string; text: string }) => {
+          if (!msg.text) return;
+          const role = (msg.sender === 'ai' || msg.sender === 'model') ? 'model' : 'user';
+          if (role !== lastRole) {
+            contents.push({
+              role,
+              parts: [{ text: msg.text }],
+            });
+            lastRole = role;
+          }
         });
       }
 
-      contents.push({
-        role: 'user',
-        parts: [{ text: prompt || 'Hello Mendhak AI!' }],
-      });
+      if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+        contents[contents.length - 1].parts[0].text += `\n\n[Current User Message]: ${prompt || 'Hello Mendhak AI!'}`;
+      } else {
+        contents.push({
+          role: 'user',
+          parts: [{ text: prompt || 'Hello Mendhak AI!' }],
+        });
+      }
 
       const response = await ai.models.generateContent({
         model: 'gemini-3.6-flash',
@@ -169,15 +193,21 @@ Rules for your personality & responses:
         },
       });
 
-      const text = response.text || "🐸 Ribbit! I'm here for you with all my love! 💖";
+      const text = response.text;
+      if (!text) {
+        return res.status(200).json({
+          success: false,
+          error: "Gemini API returned an empty response. Please try again.",
+        });
+      }
+
       console.log(`[Mendhak AI Server] Gemini response generated successfully (${text.length} chars).`);
       return res.json({ success: true, text });
     } catch (error: any) {
       console.error("[Mendhak AI Server] Gemini API Execution Error:", error);
       return res.status(200).json({
         success: false,
-        fallback: true,
-        error: error?.message || "Failed to generate AI response",
+        error: `Gemini API Error: ${error?.message || "Failed to generate AI response"}. Please check API key status.`,
       });
     }
   });
