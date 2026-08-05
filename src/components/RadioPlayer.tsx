@@ -24,7 +24,8 @@ import {
   Disc,
   Music2,
   Clock,
-  Upload
+  Upload,
+  Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { AnimatedRadioBackground } from './AnimatedRadioBackground';
@@ -38,6 +39,7 @@ import {
 } from '../types';
 import { audioSynth } from '../utils/audioSynth';
 import { getAudioBlobUrl } from '../utils/audioStorage';
+import { submitSongRequest } from '../lib/firebase';
 import { SecretLettersModal } from './SecretLettersModal';
 import { MemoryScrapbookModal } from './MemoryScrapbookModal';
 import { LoveLetterModal } from './LoveLetterModal';
@@ -83,6 +85,58 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
   const [isSecretLetterOpen, setIsSecretLetterOpen] = useState(false);
   const [isLoveLetterOpen, setIsLoveLetterOpen] = useState(false);
   const [isScrapbookOpen, setIsScrapbookOpen] = useState(false);
+
+  // Song Request State
+  const [requestSongTitle, setRequestSongTitle] = useState('');
+  const [requestArtistName, setRequestArtistName] = useState('');
+  const [requestListenerName, setRequestListenerName] = useState('');
+  const [requestDedication, setRequestDedication] = useState('');
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const [requestSuccessNotice, setRequestSuccessNotice] = useState<string | null>(null);
+  const [isRequestSuccessAnimating, setIsRequestSuccessAnimating] = useState(false);
+
+  const handleSubmitSongRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requestSongTitle.trim() || !requestArtistName.trim()) {
+      alert('Please enter both song title and artist name.');
+      return;
+    }
+
+    setIsSubmittingRequest(true);
+    try {
+      await submitSongRequest({
+        title: requestSongTitle.trim(),
+        artist: requestArtistName.trim(),
+        listenerName: requestListenerName.trim() || settings?.listenerName || 'Listener',
+        dedication: requestDedication.trim(),
+      });
+
+      audioSynth.playChimeEffect();
+      confetti({
+        particleCount: 40,
+        spread: 70,
+        colors: ['#FF9A9A', '#FFD6E7', '#FFF3B0', '#34D399'],
+      });
+
+      setIsRequestSuccessAnimating(true);
+      setRequestSuccessNotice(`✓ Song request for "${requestSongTitle.trim()}" sent to Mendhak FM! 📻✨`);
+      setRequestSongTitle('');
+      setRequestArtistName('');
+      setRequestDedication('');
+
+      setTimeout(() => {
+        setIsRequestSuccessAnimating(false);
+      }, 4000);
+
+      setTimeout(() => {
+        setRequestSuccessNotice(null);
+      }, 5000);
+    } catch (err) {
+      console.error('Request submit error:', err);
+    } finally {
+      setIsSubmittingRequest(false);
+    }
+  };
 
   // Audio References
   const customAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -1148,6 +1202,151 @@ export const RadioPlayer: React.FC<RadioPlayerProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Song Request Form Section */}
+      <div className="mt-4 p-4 rounded-3xl glass-card border border-white/90 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-[#6D2E46] flex items-center gap-1.5">
+            <Music2 className="w-4 h-4 text-[#FF9A9A]" />
+            <span>Request a Song for Mendhak FM</span>
+          </span>
+          <span className="text-[10px] bg-[#FFD6E7] text-[#6D2E46] px-2.5 py-0.5 rounded-full font-bold">
+            Listener Request
+          </span>
+        </div>
+
+        <form onSubmit={handleSubmitSongRequest} className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-[#8B7368] mb-1">Song Title *</label>
+              <input
+                type="text"
+                required
+                value={requestSongTitle}
+                onChange={(e) => setRequestSongTitle(e.target.value)}
+                placeholder="e.g. Perfect"
+                className="w-full px-3 py-2 rounded-xl bg-white/80 border border-[#FFD6E7] text-xs text-[#5A4A42] placeholder:text-[#B09A90] focus:outline-none focus:ring-2 focus:ring-[#FF9A9A]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#8B7368] mb-1">Artist Name *</label>
+              <input
+                type="text"
+                required
+                value={requestArtistName}
+                onChange={(e) => setRequestArtistName(e.target.value)}
+                placeholder="e.g. Ed Sheeran"
+                className="w-full px-3 py-2 rounded-xl bg-white/80 border border-[#FFD6E7] text-xs text-[#5A4A42] placeholder:text-[#B09A90] focus:outline-none focus:ring-2 focus:ring-[#FF9A9A]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-[#8B7368] mb-1">Your Name (Optional)</label>
+              <input
+                type="text"
+                value={requestListenerName}
+                onChange={(e) => setRequestListenerName(e.target.value)}
+                placeholder={settings?.listenerName || "e.g. Mendhak"}
+                className="w-full px-3 py-2 rounded-xl bg-white/80 border border-[#FFD6E7] text-xs text-[#5A4A42] placeholder:text-[#B09A90] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-[#8B7368] mb-1">Dedication Note (Optional)</label>
+              <input
+                type="text"
+                value={requestDedication}
+                onChange={(e) => setRequestDedication(e.target.value)}
+                placeholder="e.g. For our special evening ❤️"
+                className="w-full px-3 py-2 rounded-xl bg-white/80 border border-[#FFD6E7] text-xs text-[#5A4A42] placeholder:text-[#B09A90] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <motion.button
+            type="submit"
+            disabled={isSubmittingRequest}
+            animate={
+              isRequestSuccessAnimating
+                ? { scale: [1, 1.06, 0.98, 1.04, 1] }
+                : { scale: 1 }
+            }
+            transition={{ duration: 0.6 }}
+            className={`w-full py-2.5 rounded-xl font-bold text-xs shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-98 disabled:opacity-50 relative overflow-hidden ${
+              isRequestSuccessAnimating
+                ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white shadow-md'
+                : 'bg-gradient-to-r from-[#FF9A9A] to-[#FF8282] hover:opacity-95 text-white'
+            }`}
+          >
+            {isRequestSuccessAnimating ? (
+              <motion.div
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className="flex items-center gap-1.5"
+              >
+                <motion.div
+                  animate={{ scale: [1, 1.3, 1] }}
+                  transition={{ repeat: Infinity, duration: 1 }}
+                  className="bg-white/20 p-0.5 rounded-full flex items-center justify-center"
+                >
+                  <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
+                </motion.div>
+                <span>Request Sent with Love!</span>
+                <motion.div
+                  animate={{ scale: [1, 1.4, 1] }}
+                  transition={{ repeat: Infinity, duration: 0.8 }}
+                >
+                  <Heart className="w-3.5 h-3.5 text-rose-200 fill-rose-200" />
+                </motion.div>
+              </motion.div>
+            ) : (
+              <>
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSubmittingRequest ? 'Submitting Request...' : 'Submit Song Request 🎵'}</span>
+              </>
+            )}
+
+            {/* Floating cute heart particles when request succeeds */}
+            <AnimatePresence>
+              {isRequestSuccessAnimating && (
+                <>
+                  <motion.span
+                    initial={{ y: 10, x: -30, opacity: 1, scale: 0.5 }}
+                    animate={{ y: -30, x: -50, opacity: 0, scale: 1.2 }}
+                    transition={{ duration: 1.2, ease: "easeOut" }}
+                    className="absolute text-base pointer-events-none"
+                  >
+                    ❤️
+                  </motion.span>
+                  <motion.span
+                    initial={{ y: 10, x: 20, opacity: 1, scale: 0.5 }}
+                    animate={{ y: -35, x: 45, opacity: 0, scale: 1.3 }}
+                    transition={{ duration: 1.4, ease: "easeOut", delay: 0.1 }}
+                    className="absolute text-base pointer-events-none"
+                  >
+                    💕
+                  </motion.span>
+                  <motion.span
+                    initial={{ y: 10, x: 0, opacity: 1, scale: 0.5 }}
+                    animate={{ y: -40, opacity: 0, scale: 1.4 }}
+                    transition={{ duration: 1.3, ease: "easeOut", delay: 0.2 }}
+                    className="absolute text-base pointer-events-none"
+                  >
+                    ✨
+                  </motion.span>
+                </>
+              )}
+            </AnimatePresence>
+          </motion.button>
+        </form>
+
+        {requestSuccessNotice && (
+          <p className="text-[11px] text-emerald-700 bg-emerald-50/90 border border-emerald-200 p-2.5 rounded-xl font-bold text-center animate-fade-in">
+            {requestSuccessNotice}
+          </p>
+        )}
+      </div>
 
       {/* Love Whispers Section */}
       <div className="mt-4 p-4 rounded-3xl glass-card border border-white/90 shadow-sm space-y-3">

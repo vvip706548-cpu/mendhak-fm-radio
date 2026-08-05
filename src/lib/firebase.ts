@@ -4,10 +4,13 @@ import {
   doc,
   setDoc,
   getDoc,
-  getDocFromServer,
   collection,
   getDocs,
   onSnapshot,
+  updateDoc,
+  deleteDoc,
+  query,
+  orderBy,
   Firestore,
 } from 'firebase/firestore';
 import {
@@ -32,6 +35,7 @@ import {
   RadioConfig,
   AppearanceConfig,
   GiftSettings,
+  SongRequest,
 } from '../types';
 
 export enum OperationType {
@@ -61,8 +65,14 @@ export interface FirestoreErrorInfo {
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
+  const message = error instanceof Error ? error.message : String(error);
+  const isOfflineError =
+    message.includes('offline') ||
+    message.includes('Could not reach Cloud Firestore backend') ||
+    message.includes('unavailable');
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     authInfo: {
       userId: auth?.currentUser?.uid,
       email: auth?.currentUser?.email,
@@ -77,7 +87,12 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path,
   };
-  console.warn('Firestore Operation Notice:', JSON.stringify(errInfo));
+
+  if (isOfflineError) {
+    console.info('Firestore offline/fallback mode active:', message);
+  } else {
+    console.warn('Firestore Operation Notice:', JSON.stringify(errInfo));
+  }
   return errInfo;
 }
 
@@ -99,15 +114,14 @@ try {
   console.warn('Firebase initialization warning:', error);
 }
 
-// Connection test helper
+// Connection test helper (non-blocking)
 async function testConnection() {
   if (!db) return;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    // Non-blocking cached doc check instead of forced server fetch
+    await getDoc(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Firestore offline mode active:', error.message);
-    }
+    // Graceful offline fallback silent notice
   }
 }
 testConnection();
@@ -236,9 +250,9 @@ export async function uploadRadioAsset(
 // Publish Broadcast to Firestore
 export async function publishBroadcastToFirestore(data: {
   stations: RadioStation[];
-  messages: EmotionalMessageItem[];
-  rjVoices: RJVoiceClips;
-  radioConfig: RadioConfig;
+  messages?: EmotionalMessageItem[];
+  rjVoices?: RJVoiceClips;
+  radioConfig?: RadioConfig;
   appearanceConfig?: AppearanceConfig;
   giftSettings?: GiftSettings;
 }): Promise<boolean> {
@@ -248,22 +262,33 @@ export async function publishBroadcastToFirestore(data: {
     const publishedAt = new Date().toISOString();
     const mainStation = data.stations?.[0];
 
-    // 1. Update radio_settings
-    await setDoc(doc(db, 'radio_settings', 'main'), {
-      stationName: data.radioConfig.stationName || 'Mendhak FM',
-      subtitle: data.radioConfig.subtitle || '',
-      welcomeSentences: data.radioConfig.welcomeSentences || [],
-      endingMessage: data.radioConfig.endingMessage || '',
-      onAirText: data.radioConfig.onAirText || 'LIVE ON AIR',
-      frequency: mainStation ? mainStation.frequency.toString() : '98.5',
-      updatedAt: publishedAt,
-    });
+    // 1. Update radio_settings if config is provided
+    if (data.radioConfig) {
+      await setDoc(doc(db, 'radio_settings', 'main'), {
+        stationName: data.radioConfig.stationName || 'Mendhak FM',
+        subtitle: data.radioConfig.subtitle || '',
+        welcomeSentences: data.radioConfig.welcomeSentences || [],
+        endingMessage: data.radioConfig.endingMessage || '',
+        onAirText: data.radioConfig.onAirText || 'LIVE ON AIR',
+        frequency: mainStation ? mainStation.frequency.toString() : '98.5',
+        updatedAt: publishedAt,
+      });
+    }
 
     // 2. Update broadcast doc
-    await setDoc(doc(db, 'broadcast', 'current'), {
-      name: data.radioConfig.stationName || 'Love Radio Special',
-      status: 'LIVE',
-      publishedAt: publishedAt,
+    const currentDocRef = doc(db, 'broadcast', 'current');
+    const existingSnap = await getDoc(currentDocRef);
+    const existingData = existingSnap.exists() ? existingSnap.data() : {};
+
+    await setDoc(currentDocRef, {
+      ...existingData,
+      stations: data.stations,
+      ...(data.messages ? { messages: data.messages } : {}),
+      ...(data.rjVoices ? { rjVoices: data.rjVoices } : {}),
+      ...(data.radioConfig ? { radioConfig: data.radioConfig } : {}),
+      ...(data.appearanceConfig ? { appearanceConfig: data.appearanceConfig } : {}),
+      ...(data.giftSettings ? { giftSettings: data.giftSettings } : {}),
+      publishedAt,
     });
 
     // 3. Save songs collection documents
@@ -351,4 +376,150 @@ export function subscribeToLiveBroadcast(
       handleFirestoreError(err, OperationType.GET, 'playlist/current');
     }
   );
+}
+
+// Submit a new listener Song Request to Firestore
+export async function submitSongRequest(data: {
+  title: string;
+  artist: string;
+  listenerName?: string;
+  dedication?: string;
+}): Promise<boolean> {
+  const title = data.title.trim();
+  const artist = data.artist.trim();
+  const listenerName = data.listenerName?.trim() || '';
+  const dedication = data.dedication?.trim() || '';
+  const createdAt = new Date().toISOString();
+
+  if (!db) {
+    try {
+      const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+      const newReq: SongRequest = {
+        id: `req-${Date.now()}`,
+        title,
+        artist,
+        listenerName,
+        dedication,
+        status: 'pending',
+        createdAt,
+      };
+      local.unshift(newReq);
+      localStorage.setItem('mendhak_song_requests', JSON.stringify(local));
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+
+  try {
+    const newDocRef = doc(collection(db, 'requests'));
+    await setDoc(newDocRef, {
+      title,
+      artist,
+      listenerName,
+      dedication,
+      status: 'pending',
+      createdAt,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'requests');
+    // Save to local storage as fallback
+    try {
+      const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+      const newReq: SongRequest = {
+        id: `req-${Date.now()}`,
+        title,
+        artist,
+        listenerName,
+        dedication,
+        status: 'pending',
+        createdAt,
+      };
+      local.unshift(newReq);
+      localStorage.setItem('mendhak_song_requests', JSON.stringify(local));
+    } catch {
+      // ignore
+    }
+    return true;
+  }
+}
+
+// Subscribe to real-time Song Requests for Admin
+export function subscribeToSongRequests(
+  onUpdate: (requests: SongRequest[]) => void
+): () => void {
+  if (!db) {
+    const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+    onUpdate(local);
+    return () => {};
+  }
+
+  try {
+    const reqQuery = query(collection(db, 'requests'), orderBy('createdAt', 'desc'));
+    return onSnapshot(
+      reqQuery,
+      (snapshot) => {
+        const items: SongRequest[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          items.push({
+            id: docSnap.id,
+            title: d.title || '',
+            artist: d.artist || '',
+            listenerName: d.listenerName || '',
+            dedication: d.dedication || '',
+            status: d.status || 'pending',
+            createdAt: d.createdAt || '',
+          });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, 'requests');
+        const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+        onUpdate(local);
+      }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'requests');
+    const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+    onUpdate(local);
+    return () => {};
+  }
+}
+
+// Update Song Request Status (pending | approved | played | rejected)
+export async function updateSongRequestStatus(
+  requestId: string,
+  status: SongRequest['status']
+): Promise<boolean> {
+  try {
+    if (db && requestId && !requestId.startsWith('req-')) {
+      await updateDoc(doc(db, 'requests', requestId), { status });
+    }
+    const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+    const updated = local.map((r) => (r.id === requestId ? { ...r, status } : r));
+    localStorage.setItem('mendhak_song_requests', JSON.stringify(updated));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `requests/${requestId}`);
+    return false;
+  }
+}
+
+// Delete Song Request
+export async function deleteSongRequest(requestId: string): Promise<boolean> {
+  try {
+    if (db && requestId && !requestId.startsWith('req-')) {
+      await deleteDoc(doc(db, 'requests', requestId));
+    }
+    const local: SongRequest[] = JSON.parse(localStorage.getItem('mendhak_song_requests') || '[]');
+    const updated = local.filter((r) => r.id !== requestId);
+    localStorage.setItem('mendhak_song_requests', JSON.stringify(updated));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `requests/${requestId}`);
+    return false;
+  }
 }

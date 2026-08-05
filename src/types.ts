@@ -111,3 +111,13 @@ export interface EmotionalMessageItem {
   triggerAfterSongIndex: number;
 }
 
+export interface SongRequest {
+  id?: string;
+  title: string;
+  artist: string;
+  listenerName?: string;
+  dedication?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'played';
+  createdAt: string;
+}
+

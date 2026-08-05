@@ -31,8 +31,14 @@ import {
   ListMusic,
   HardDrive,
   TrendingUp,
-  Server
+  Server,
+  RefreshCw,
+  FileText,
+  CheckCircle2,
+  AlertTriangle,
+  Search
 } from 'lucide-react';
+import { runCriticalDataRecovery, RecoveryReport } from '../utils/dataRecovery';
 import {
   RadioStation,
   Track,
@@ -42,13 +48,21 @@ import {
   AppearanceConfig,
   GiftSettings,
   LoveLetterData,
-  LoveLetterPage
+  LoveLetterPage,
+  SongRequest,
 } from '../types';
 import { DEFAULT_GIFT_SETTINGS, DEFAULT_LOVE_LETTER } from '../data/radioData';
 import { LoveLetterModal } from './LoveLetterModal';
 import { MendhakFMIllustration } from './MendhakFMIllustration';
 import { audioSynth } from '../utils/audioSynth';
-import { uploadRadioAsset, uploadRadioAssetWithProgress, publishBroadcastToFirestore } from '../lib/firebase';
+import {
+  uploadRadioAsset,
+  uploadRadioAssetWithProgress,
+  publishBroadcastToFirestore,
+  subscribeToSongRequests,
+  updateSongRequestStatus,
+  deleteSongRequest,
+} from '../lib/firebase';
 import { saveAudioBlob } from '../utils/audioStorage';
 
 interface AdminPanelProps {
@@ -84,8 +98,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   giftSettings,
   onSaveGiftSettings,
 }) => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'stats' | 'songs' | 'messages' | 'rj' | 'radio' | 'appearance' | 'letter' | 'artwork' | 'security'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'stats' | 'requests' | 'recovery' | 'songs' | 'messages' | 'rj' | 'radio' | 'appearance' | 'letter' | 'artwork' | 'security'>('dashboard');
   const [selectedStationIndex, setSelectedStationIndex] = useState(0);
+
+  // Recovery State
+  const [isRecovering, setIsRecovering] = useState(false);
+  const [recoveryReport, setRecoveryReport] = useState<RecoveryReport | null>(() => {
+    try {
+      const saved = localStorage.getItem('mendhak_recovery_report');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleRunRecovery = async () => {
+    setIsRecovering(true);
+    try {
+      const { updatedStations, report } = await runCriticalDataRecovery(draftStations, (updated) => {
+        setDraftStations(updated);
+        onSaveStations(updated);
+      });
+      setDraftStations(updatedStations);
+      setRecoveryReport(report);
+      audioSynth.playChimeEffect();
+    } catch (err) {
+      console.error('Data Recovery error:', err);
+    } finally {
+      setIsRecovering(false);
+    }
+  };
+
+  // Listener Song Requests state
+  const [requestsList, setRequestsList] = useState<SongRequest[]>([]);
+  const [requestFilter, setRequestFilter] = useState<'all' | 'pending' | 'approved' | 'played' | 'rejected'>('all');
+
+  // Real-time Song Requests Subscription
+  React.useEffect(() => {
+    if (isOpen) {
+      const unsubscribe = subscribeToSongRequests((items) => {
+        setRequestsList(items);
+      });
+      return () => unsubscribe();
+    }
+  }, [isOpen]);
 
   // Draft states - Nothing changes for listeners until Admin clicks "Publish Broadcast"
   const [draftStations, setDraftStations] = useState<RadioStation[]>(stations);
@@ -891,6 +947,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('requests')}
+            className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors relative ${
+              activeTab === 'requests'
+                ? 'bg-[#FF9A9A] text-white shadow-xs font-bold'
+                : 'text-[#6D2E46] hover:bg-white/80'
+            }`}
+          >
+            <ListMusic className="w-3.5 h-3.5" />
+            <span>🎵 Requests</span>
+            {requestsList.filter((r) => r.status === 'pending').length > 0 && (
+              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500 text-white animate-pulse">
+                {requestsList.filter((r) => r.status === 'pending').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('recovery')}
+            className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+              activeTab === 'recovery'
+                ? 'bg-amber-600 text-white shadow-xs font-bold'
+                : 'text-amber-800 bg-amber-50/80 hover:bg-amber-100'
+            }`}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRecovering ? 'animate-spin' : ''}`} />
+            <span>🛠️ Data Recovery</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('songs')}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
               activeTab === 'songs'
@@ -1383,6 +1468,373 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* TAB: LISTENER SONG REQUESTS */}
+          {activeTab === 'requests' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-[#FFF0F5] to-[#FFF8EE] border border-[#FFD6E7] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div>
+                  <h3 className="text-sm font-bold text-[#6D2E46] flex items-center gap-2">
+                    <ListMusic className="w-4 h-4 text-[#FF9A9A]" />
+                    <span>Listener Song Requests 🎵</span>
+                  </h3>
+                  <p className="text-xs text-[#8B7368] mt-0.5">
+                    Review and manage song requests submitted live by listeners via RadioPlayer.
+                  </p>
+                </div>
+
+                {/* Filter buttons */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                  {(['all', 'pending', 'approved', 'played', 'rejected'] as const).map((status) => {
+                    const count = status === 'all'
+                      ? requestsList.length
+                      : requestsList.filter((r) => r.status === status).length;
+                    return (
+                      <button
+                        key={status}
+                        onClick={() => setRequestFilter(status)}
+                        className={`px-2.5 py-1 rounded-xl text-xs font-bold capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                          requestFilter === status
+                            ? 'bg-[#FF9A9A] text-white shadow-2xs'
+                            : 'bg-white/80 text-[#6D2E46] hover:bg-white border border-[#FFD6E7]'
+                        }`}
+                      >
+                        {status} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Requests List */}
+              <div className="space-y-2.5">
+                {requestsList.filter((r) => requestFilter === 'all' || r.status === requestFilter).length === 0 ? (
+                  <div className="p-8 text-center bg-white/70 rounded-2xl border border-dashed border-[#FFD6E7] space-y-2">
+                    <Music className="w-8 h-8 text-[#FF9A9A]/60 mx-auto" />
+                    <p className="text-xs font-bold text-[#6D2E46]">No {requestFilter !== 'all' ? requestFilter : ''} requests found</p>
+                    <p className="text-[11px] text-[#8B7368]">
+                      When listeners submit a song request on Mendhak FM, it will appear here in real time!
+                    </p>
+                  </div>
+                ) : (
+                  requestsList
+                    .filter((r) => requestFilter === 'all' || r.status === requestFilter)
+                    .map((req) => (
+                      <div
+                        key={req.id}
+                        className="p-3.5 rounded-2xl bg-white border border-[#FFD6E7] shadow-2xs space-y-2 hover:border-[#FF9A9A] transition-colors"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-[#6D2E46]">{req.title}</span>
+                              <span className="text-xs text-[#8B7368] font-semibold">by {req.artist}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#8B7368] mt-0.5">
+                              {req.listenerName && (
+                                <span className="font-bold text-[#6D2E46]">
+                                  From: {req.listenerName}
+                                </span>
+                              )}
+                              {req.createdAt && (
+                                <span className="opacity-75">
+                                  • {new Date(req.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Status Badge */}
+                          <div className="self-start sm:self-auto">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold capitalize ${
+                                req.status === 'pending'
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-200 animate-pulse'
+                                  : req.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : req.status === 'played'
+                                  ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                  : 'bg-rose-100 text-rose-800 border border-rose-200'
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        {req.dedication && (
+                          <div className="p-2.5 rounded-xl bg-[#FFF8EE] border border-[#FFD6E7] text-xs text-[#5A4A42] italic font-serif-love">
+                            "{req.dedication}"
+                          </div>
+                        )}
+
+                        {/* Action buttons */}
+                        <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100">
+                          <div className="flex items-center gap-1.5">
+                            {req.status !== 'approved' && (
+                              <button
+                                onClick={async () => {
+                                  if (req.id) await updateSongRequestStatus(req.id, 'approved');
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                ✓ Approve
+                              </button>
+                            )}
+                            {req.status !== 'played' && (
+                              <button
+                                onClick={async () => {
+                                  if (req.id) await updateSongRequestStatus(req.id, 'played');
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                📻 Mark Played
+                              </button>
+                            )}
+                            {req.status !== 'rejected' && (
+                              <button
+                                onClick={async () => {
+                                  if (req.id) await updateSongRequestStatus(req.id, 'rejected');
+                                }}
+                                className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                ✕ Reject
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => {
+                                setNewSongTitle(req.title);
+                                setNewSongArtist(req.artist);
+                                setActiveTab('songs');
+                              }}
+                              className="px-2.5 py-1 rounded-xl bg-[#FFD6E7] hover:bg-[#FFBBD5] text-[#6D2E46] text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1"
+                              title="Add this song to active station playlist"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add to Playlist</span>
+                            </button>
+
+                            <button
+                              onClick={async () => {
+                                if (req.id && confirm('Delete this song request?')) {
+                                  await deleteSongRequest(req.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-xl hover:bg-rose-50 text-rose-600 cursor-pointer transition-colors"
+                              title="Delete request"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: DATA RECOVERY */}
+          {activeTab === 'recovery' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/5 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div>
+                  <h3 className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                    <RefreshCw className={`w-4 h-4 text-amber-600 ${isRecovering ? 'animate-spin' : ''}`} />
+                    <span>Critical Data Recovery & Asset Relinker 🛠️</span>
+                  </h3>
+                  <p className="text-xs text-amber-800 mt-1 max-w-xl">
+                    Searches IndexedDB persistent audio storage, LocalStorage snapshots, and Firestore databases for original audio URLs and cover images of previously uploaded songs, automatically relinking them without overwriting the database.
+                  </p>
+                </div>
+
+                <button
+                  onClick={handleRunRecovery}
+                  disabled={isRecovering}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-98 disabled:opacity-50 whitespace-nowrap self-start sm:self-auto"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isRecovering ? 'animate-spin' : ''}`} />
+                  <span>{isRecovering ? 'Scanning & Relinking...' : 'Run Data Recovery Scan 🔍'}</span>
+                </button>
+              </div>
+
+              {recoveryReport ? (
+                <div className="space-y-4 animate-fade-in">
+                  {/* Summary Bar */}
+                  <div className="p-3.5 rounded-2xl bg-white border border-amber-200 shadow-2xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#6D2E46] flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-amber-600" />
+                        <span>Recovery Audit Report ({recoveryReport.timestamp})</span>
+                      </span>
+                      <span className="text-[10px] text-gray-500 font-mono">
+                        {recoveryReport.totalSongsChecked} total songs audited
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <span className="block text-lg font-black text-emerald-700">
+                          {recoveryReport.relinkedSongs.length}
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-800">Songs Relinked</span>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                        <span className="block text-lg font-black text-amber-700">
+                          {recoveryReport.missingSongs.length}
+                        </span>
+                        <span className="text-[10px] font-bold text-amber-800">Files Missing</span>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                        <span className="block text-lg font-black text-blue-700">
+                          {recoveryReport.intactSongsCount}
+                        </span>
+                        <span className="text-[10px] font-bold text-blue-800">Intact / Healthy</span>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200">
+                        <span className="block text-lg font-black text-purple-700">
+                          {recoveryReport.totalSongsChecked}
+                        </span>
+                        <span className="text-[10px] font-bold text-purple-800">Total Checked</span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs font-semibold text-gray-700 bg-amber-50/60 p-2 rounded-xl text-center border border-amber-100">
+                      {recoveryReport.statusMessage}
+                    </p>
+                  </div>
+
+                  {/* Section 1: Successfully Relinked Songs */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span>Songs Successfully Relinked ({recoveryReport.relinkedSongs.length})</span>
+                    </h4>
+
+                    {recoveryReport.relinkedSongs.length === 0 ? (
+                      <div className="p-4 text-center bg-white/60 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
+                        No damaged links found requiring relinking.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {recoveryReport.relinkedSongs.map((song, i) => (
+                          <div
+                            key={`relinked-${i}`}
+                            className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-emerald-950">{song.title}</span>
+                                <span className="text-xs text-emerald-800">by {song.artist}</span>
+                              </div>
+                              <span className="text-[10px] text-emerald-700 font-medium">
+                                Playlist Station: {song.stationName}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {song.recoveredAudio && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                  ✓ Audio Relinked ({song.audioSource || 'Storage'})
+                                </span>
+                              )}
+                              {song.recoveredCover && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-300">
+                                  ✓ Cover Relinked ({song.coverSource || 'Backup'})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 2: Songs Whose Files No Longer Exist in Storage */}
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <span>Songs Whose Files No Longer Exist in Storage ({recoveryReport.missingSongs.length})</span>
+                    </h4>
+
+                    {recoveryReport.missingSongs.length === 0 ? (
+                      <div className="p-4 text-center bg-emerald-50/50 rounded-xl border border-emerald-200 text-xs font-bold text-emerald-800">
+                        ✓ Excellent! All songs in your broadcast have active audio files in storage!
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {recoveryReport.missingSongs.map((song, i) => (
+                          <div
+                            key={`missing-${i}`}
+                            className="p-3 rounded-xl bg-amber-50/80 border border-amber-300 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-amber-950">{song.title}</span>
+                                <span className="text-xs text-amber-800">by {song.artist}</span>
+                              </div>
+                              <span className="text-[10px] text-amber-700 font-medium">
+                                Station: {song.stationName}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1">
+                                {song.missingAssets.map((asset, aIdx) => (
+                                  <span
+                                    key={aIdx}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
+                                  >
+                                    ⚠️ {asset}
+                                  </span>
+                                ))}
+                              </div>
+
+                              <button
+                                onClick={() => {
+                                  setNewSongTitle(song.title);
+                                  setNewSongArtist(song.artist);
+                                  setActiveTab('songs');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                                title="Go to Songs tab to re-upload MP3"
+                              >
+                                Re-upload
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-8 text-center bg-white/80 rounded-2xl border border-dashed border-amber-300 space-y-3">
+                  <Search className="w-8 h-8 text-amber-500 mx-auto" />
+                  <div>
+                    <h4 className="text-xs font-bold text-amber-950">No Recovery Scan Run Yet</h4>
+                    <p className="text-[11px] text-amber-800 mt-0.5 max-w-md mx-auto">
+                      Click the button above to perform a complete diagnostic scan across IndexedDB, LocalStorage, and Firestore to automatically relink lost song files.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleRunRecovery}
+                    disabled={isRecovering}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer shadow-xs inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRecovering ? 'animate-spin' : ''}`} />
+                    <span>Run Data Recovery Scan Now</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

@@ -56,6 +56,42 @@
         "publishedAt": { "type": "string" }
       },
       "required": ["name", "status"]
+    },
+    "requests": {
+      "title": "Song Requests",
+      "description": "Song requests submitted by radio listeners",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "listenerName": { "type": "string" },
+        "dedication": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "played"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "artist"]
+    }
+  },
+  "firestore": {
+    "/radio_settings/main": {
+      "schema": { "$ref": "#/entities/radio_settings" },
+      "description": "Main station settings"
+    },
+    "/songs/{songId}": {
+      "schema": { "$ref": "#/entities/songs" },
+      "description": "Radio station song library"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/messages" },
+      "description": "Interstitials/emotional messages"
+    },
+    "/broadcast/current": {
+      "schema": { "$ref": "#/entities/broadcast" },
+      "description": "Current live broadcast status"
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/requests" },
+      "description": "Listener song requests"
     }
   }
 }

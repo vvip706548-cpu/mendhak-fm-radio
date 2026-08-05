@@ -16,6 +16,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AnimatedRadioBackground } from './components/AnimatedRadioBackground';
 import { TimeThemeProvider, useTimeTheme } from './context/TimeThemeContext';
 import { subscribeToLiveBroadcast, authenticateAdmin } from './lib/firebase';
+import { runCriticalDataRecovery } from './utils/dataRecovery';
 import {
   RADIO_STATIONS,
   DEFAULT_GIFT_SETTINGS,
@@ -77,6 +78,16 @@ function MainAppContent() {
   // Admin Modals
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
+
+  // Perform automatic data recovery on mount to relink any lost song assets without overwriting database
+  useEffect(() => {
+    runCriticalDataRecovery(stations, (updated) => {
+      setStations(updated);
+      localStorage.setItem('mendhak_fm_stations', JSON.stringify(updated));
+    }).catch((err) => {
+      console.warn('Auto data recovery notice:', err);
+    });
+  }, []);
 
   // Subscribe to live broadcast from Firestore
   useEffect(() => {
