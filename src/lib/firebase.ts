@@ -135,12 +135,16 @@ export { app, db, auth, storage };
 export async function authenticateAdmin(): Promise<boolean> {
   try {
     if (auth && !auth.currentUser) {
-      await signInAnonymously(auth);
+      console.log('[Firebase Auth] Authenticating session with anonymous sign-in...');
+      const userCred = await signInAnonymously(auth);
+      console.log('[Firebase Auth] Session authenticated successfully. User UID:', userCred.user.uid);
+    } else if (auth?.currentUser) {
+      console.log('[Firebase Auth] Active user session found. UID:', auth.currentUser.uid);
     }
     return true;
   } catch (err) {
-    console.warn('Firebase Auth sign-in note:', err);
-    return true; // proceed locally if offline
+    console.warn('[Firebase Auth] Session auth note:', err);
+    return true;
   }
 }
 
@@ -168,10 +172,8 @@ function saveWithFileReaderProgress(
         if (onProgress) onProgress(95);
         const name = (file as File).name || `audio_${Date.now()}`;
         const id = `mp3_${Date.now()}_${name}`;
-        // Store in IndexedDB for fast local cache
         await saveAudioBlob(id, file).catch(() => {});
         if (onProgress) onProgress(100);
-        // Return Data URL for universal persistent playback across all deployments and clients
         resolve(reader.result as string);
       } catch (err) {
         if (onProgress) onProgress(100);
@@ -183,7 +185,7 @@ function saveWithFileReaderProgress(
   });
 }
 
-// Upload audio/image to permanent server project assets, Firebase Storage, or local storage with real progress tracking
+// Upload audio/image to Firebase Storage with real progress tracking and complete state logging
 export function uploadRadioAssetWithProgress(
   file: File | Blob,
   folder: 'song' | 'intro' | 'messages' | 'endings' | 'artwork',
@@ -194,102 +196,67 @@ export function uploadRadioAssetWithProgress(
 
   return new Promise(async (resolve, reject) => {
     try {
-      if (onProgress) onProgress(10);
+      if (onProgress) onProgress(1);
+      await authenticateAdmin();
 
-      // 1. Convert file to Base64 Data URL first for upload payload
-      const reader = new FileReader();
-      const base64DataUrl = await new Promise<string>((resRead, rejRead) => {
-        reader.onprogress = (ev) => {
-          if (ev.lengthComputable && ev.total > 0 && onProgress) {
-            onProgress(Math.round((ev.loaded / ev.total) * 30));
-          }
-        };
-        reader.onerror = () => rejRead(new Error('Failed to read upload file'));
-        reader.onload = () => resRead(reader.result as string);
-        reader.readAsDataURL(file);
-      });
+      const storageBucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket || 'kingly-precinct-2t8c4.firebasestorage.app';
 
-      // 2. Attempt permanent server disk save to public/assets/audio or public/assets/covers
-      try {
-        if (onProgress) onProgress(40);
-        const targetSubfolder = (folder === 'artwork' || (folder as string) === 'covers') ? 'covers' : 'audio';
-        const resp = await fetch('/api/upload-asset', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileData: base64DataUrl,
-            fileName: name,
-            folder: targetSubfolder,
-          }),
-        });
-
-        if (resp.ok) {
-          const json = await resp.json();
-          if (json.success && json.url) {
-            if (onProgress) onProgress(100);
-            console.log(`[Asset Upload] Successfully saved asset to project disk: ${json.url}`);
-
-            // Also cache in IndexedDB for fast local offline audio playback
-            const id = `asset_${Date.now()}_${name}`;
-            await saveAudioBlob(id, file).catch(() => {});
-
-            // Background backup to Firebase Storage if bucket is configured
-            const bucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket;
-            if (storage && bucket && !bucket.includes('YOUR_') && bucket.trim() !== '') {
-              const storageRef = ref(storage, `radio/${folder}/${name}`);
-              uploadBytesResumable(storageRef, file).catch(() => {});
-            }
-
-            resolve(json.url);
-            return;
-          }
-        }
-      } catch (serverErr) {
-        console.warn('[Asset Upload] Server endpoint /api/upload-asset notice:', serverErr);
-      }
-
-      // 3. Fallback to Firebase Storage
-      const bucket = (firebaseConfigJson as { storageBucket?: string }).storageBucket;
-      if (storage && bucket && !bucket.includes('YOUR_') && bucket.trim() !== '') {
+      if (storage) {
         const storageRef = ref(storage, `radio/${folder}/${name}`);
+        console.log(`[Firebase Storage] upload start: radio/${folder}/${name} (Bucket: ${storageBucket})`);
+
         const uploadTask = uploadBytesResumable(storageRef, file);
+        let isPaused = false;
 
         uploadTask.on(
           'state_changed',
           (snapshot) => {
-            if (snapshot.totalBytes > 0 && onProgress) {
-              const pct = 40 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 60);
-              onProgress(pct);
+            const bytesTransferred = snapshot.bytesTransferred;
+            const totalBytes = snapshot.totalBytes;
+            const pct = totalBytes > 0 ? Math.round((bytesTransferred / totalBytes) * 100) : 0;
+
+            console.log(`[Firebase Storage] progress: ${pct}% (${bytesTransferred}/${totalBytes} bytes), state: ${snapshot.state}`);
+
+            if (snapshot.state === 'paused') {
+              if (!isPaused) {
+                console.log(`[Firebase Storage] pause: radio/${folder}/${name}`);
+                isPaused = true;
+              }
+            } else if (snapshot.state === 'running') {
+              if (isPaused) {
+                console.log(`[Firebase Storage] resume: radio/${folder}/${name}`);
+                isPaused = false;
+              }
             }
+
+            if (onProgress) onProgress(pct);
           },
-          async (error) => {
-            console.warn(`[Asset Upload] Firebase Storage error (${error.code}), saving to local storage:`, error);
-            const id = `asset_${Date.now()}_${name}`;
-            await saveAudioBlob(id, file).catch(() => {});
-            if (onProgress) onProgress(100);
-            resolve(base64DataUrl);
+          (error) => {
+            console.error(`[Firebase Storage] error: ${error.code} - ${error.message}`, error);
+            reject(new Error(`Firebase Storage Error [${error.code || 'UNKNOWN'}]: ${error.message}`));
           },
           async () => {
+            console.log(`[Firebase Storage] success: radio/${folder}/${name}`);
             try {
               const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+              console.log(`[Firebase Storage] getDownloadURL success: ${downloadUrl}`);
               if (onProgress) onProgress(100);
               resolve(downloadUrl);
-            } catch (e) {
-              if (onProgress) onProgress(100);
-              resolve(base64DataUrl);
+            } catch (e: any) {
+              console.error(`[Firebase Storage] getDownloadURL error:`, e);
+              reject(new Error(`Failed to retrieve download URL: ${e?.message || e}`));
             }
           }
         );
         return;
       }
 
-      // 4. Local fallback: IndexedDB + Base64
-      const id = `asset_${Date.now()}_${name}`;
-      await saveAudioBlob(id, file).catch(() => {});
-      if (onProgress) onProgress(100);
+      // Fallback if storage not available
+      console.warn('[Firebase Storage] Storage instance missing, using local Data URL fallback');
+      const base64DataUrl = await saveWithFileReaderProgress(file, onProgress);
       resolve(base64DataUrl);
-    } catch (err) {
-      console.error('[Asset Upload] Fatal error during upload:', err);
+    } catch (err: any) {
+      console.error('[Firebase Storage] upload error:', err);
       reject(err);
     }
   });
@@ -873,10 +840,22 @@ export async function uploadSongToFirebaseStorageAndFirestore(
   positionOffset = 0,
   onProgress?: (pct: number, statusMsg: string) => void
 ): Promise<Track> {
+  console.log(`[Upload Process] Starting upload for file: "${file.name}" (${(file.size / (1024 * 1024)).toFixed(2)} MB)`);
+  if (onProgress) onProgress(1, 'Authenticating user session...');
+
+  // Ensure active Firebase Auth session
+  await authenticateAdmin();
+
   if (onProgress) onProgress(5, 'Extracting ID3 tags and embedded album art...');
 
   // 1. Extract ID3 metadata and embedded cover art
-  const metadata = await extractMetadataFromAudioFile(file);
+  let metadata: any = { title: '', artist: '', duration: 180, coverBlob: null };
+  try {
+    metadata = await extractMetadataFromAudioFile(file);
+  } catch (metaErr) {
+    console.warn('[Upload Process] ID3 extraction notice:', metaErr);
+  }
+
   const title = metadata.title || file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
   const artist = metadata.artist || 'Mendhak FM';
   const durationSecs = metadata.duration || 180;
@@ -885,85 +864,119 @@ export async function uploadSongToFirebaseStorageAndFirestore(
   const formattedDuration = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   const fileSizeStr = (file.size / (1024 * 1024)).toFixed(2) + ' MB';
 
-  if (onProgress) onProgress(20, `Uploading audio "${title}" to Firebase Storage...`);
-
-  // 2. Upload audio file to Firebase Storage
   const timestamp = Date.now();
   const safeAudioName = `${timestamp}_${file.name.replace(/[^a-zA-Z0-9_.-]/g, '_')}`;
-  
+
+  if (onProgress) onProgress(10, `Starting upload for "${title}"...`);
+
   let firebaseAudioUrl = '';
 
+  // 2. Upload audio file to Firebase Storage using uploadBytesResumable
   if (storage) {
     const audioStorageRef = ref(storage, `radio/song/${safeAudioName}`);
+    console.log(`[Firebase Storage] upload start: radio/song/${safeAudioName}`);
+
     const audioUploadTask = uploadBytesResumable(audioStorageRef, file);
 
     firebaseAudioUrl = await new Promise<string>((resolve, reject) => {
+      let isPaused = false;
+
       audioUploadTask.on(
         'state_changed',
         (snapshot) => {
-          if (snapshot.totalBytes > 0 && onProgress) {
-            const pct = 20 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 55);
-            onProgress(pct, `Uploading audio to Firebase Storage... ${pct}%`);
+          const bytesTransferred = snapshot.bytesTransferred;
+          const totalBytes = snapshot.totalBytes;
+          const pct = totalBytes > 0 ? Math.round((bytesTransferred / totalBytes) * 100) : 0;
+
+          // Console log required: progress
+          console.log(`[Firebase Storage] progress: ${pct}% (${bytesTransferred}/${totalBytes} bytes), state: ${snapshot.state}`);
+
+          // Console log required: pause / resume
+          if (snapshot.state === 'paused') {
+            if (!isPaused) {
+              console.log(`[Firebase Storage] pause: radio/song/${safeAudioName}`);
+              isPaused = true;
+            }
+          } else if (snapshot.state === 'running') {
+            if (isPaused) {
+              console.log(`[Firebase Storage] resume: radio/song/${safeAudioName}`);
+              isPaused = false;
+            }
+          }
+
+          if (totalBytes > 0 && onProgress) {
+            // Smooth progress scale from 10% to 80%
+            const overallPct = 10 + Math.round((bytesTransferred / totalBytes) * 70);
+            onProgress(overallPct, `Uploading audio to Firebase Storage... ${overallPct}%`);
           }
         },
-        (err) => reject(err),
+        (err) => {
+          // Console log required: error
+          console.error(`[Firebase Storage] error: ${err.code} - ${err.message}`, err);
+          reject(new Error(`Firebase Storage Error [${err.code || 'UNKNOWN'}]: ${err.message}`));
+        },
         async () => {
+          // Console log required: success
+          console.log(`[Firebase Storage] success: radio/song/${safeAudioName}`);
           try {
-            const url = await getDownloadURL(audioUploadTask.snapshot.ref);
-            resolve(url);
-          } catch (e) {
-            reject(e);
+            if (onProgress) onProgress(82, 'Retrieving audio download URL...');
+            const downloadUrl = await getDownloadURL(audioUploadTask.snapshot.ref);
+            console.log(`[Firebase Storage] getDownloadURL success: ${downloadUrl}`);
+            resolve(downloadUrl);
+          } catch (urlErr: any) {
+            console.error(`[Firebase Storage] getDownloadURL error:`, urlErr);
+            reject(new Error(`Failed to retrieve download URL: ${urlErr?.message || urlErr}`));
           }
         }
       );
-    }).catch(async (storageErr) => {
-      console.warn('Firebase Storage direct upload failed, trying uploadRadioAsset fallback:', storageErr);
-      return await uploadRadioAssetWithProgress(file, 'song', (pct) => {
-        if (onProgress) onProgress(20 + Math.round(pct * 0.55), `Uploading audio... ${pct}%`);
-      });
     });
   } else {
-    firebaseAudioUrl = await uploadRadioAssetWithProgress(file, 'song', (pct) => {
-      if (onProgress) onProgress(20 + Math.round(pct * 0.55), `Uploading audio... ${pct}%`);
-    });
+    throw new Error('Firebase Storage instance is not initialized.');
   }
 
-  // 3. Upload embedded cover art to Firebase Storage if extracted, else use default cover
+  // 3. Upload embedded cover art to Firebase Storage if extracted
   let firebaseCoverUrl = '/assets/covers/frog-couple.png';
 
   if (metadata.coverBlob) {
-    if (onProgress) onProgress(80, 'Uploading extracted album art to Firebase Storage...');
+    if (onProgress) onProgress(85, 'Uploading album artwork...');
     try {
       const coverFileName = `${timestamp}_cover.jpg`;
-      if (storage) {
-        const coverRef = ref(storage, `radio/artwork/${coverFileName}`);
-        const coverUploadTask = uploadBytesResumable(coverRef, metadata.coverBlob);
-        firebaseCoverUrl = await new Promise<string>((resolve) => {
-          coverUploadTask.on(
-            'state_changed',
-            null,
-            () => resolve('/assets/covers/frog-couple.png'),
-            async () => {
-              try {
-                const url = await getDownloadURL(coverUploadTask.snapshot.ref);
-                resolve(url);
-              } catch {
-                resolve('/assets/covers/frog-couple.png');
-              }
+      const coverRef = ref(storage, `radio/artwork/${coverFileName}`);
+      console.log(`[Firebase Storage] upload start: radio/artwork/${coverFileName}`);
+
+      const coverUploadTask = uploadBytesResumable(coverRef, metadata.coverBlob);
+      firebaseCoverUrl = await new Promise<string>((resolve) => {
+        coverUploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            if (snapshot.totalBytes > 0) {
+              const coverPct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              console.log(`[Firebase Storage] progress (cover): ${coverPct}%`);
             }
-          );
-        });
-      } else {
-        firebaseCoverUrl = await uploadRadioAsset(metadata.coverBlob, 'artwork', coverFileName);
-      }
+          },
+          (err) => {
+            console.warn(`[Firebase Storage] cover error (${err.code}): ${err.message}`);
+            resolve('/assets/covers/frog-couple.png');
+          },
+          async () => {
+            console.log(`[Firebase Storage] success: radio/artwork/${coverFileName}`);
+            try {
+              const url = await getDownloadURL(coverUploadTask.snapshot.ref);
+              resolve(url);
+            } catch {
+              resolve('/assets/covers/frog-couple.png');
+            }
+          }
+        );
+      });
     } catch (coverErr) {
-      console.warn('Cover upload note:', coverErr);
+      console.warn('[Firebase Storage] Cover upload exception:', coverErr);
     }
   }
 
-  if (onProgress) onProgress(90, 'Saving song document to Firestore "songs" collection...');
+  // 4. Save metadata in Firestore "songs" collection ONLY AFTER download URL is received!
+  if (onProgress) onProgress(92, 'Saving song metadata to Firestore "songs" collection...');
 
-  // 4. Save metadata in Firestore "songs" collection
   const songId = `song_${timestamp}_${Math.random().toString(36).substr(2, 5)}`;
   const uploadDate = new Date().toISOString();
 
@@ -987,15 +1000,15 @@ export async function uploadSongToFirebaseStorageAndFirestore(
   if (db) {
     try {
       await setDoc(doc(db, 'songs', songId), songData);
-      console.log(`[Firestore] Successfully saved song metadata document "${songId}" into "songs" collection.`);
-    } catch (dbErr) {
+      console.log(`[Firestore] Saved song metadata document "${songId}" into "songs" collection.`);
+    } catch (dbErr: any) {
+      console.error(`[Firestore] Error saving song metadata document "${songId}":`, dbErr);
       handleFirestoreError(dbErr, OperationType.WRITE, `songs/${songId}`);
     }
   }
 
-  if (onProgress) onProgress(100, `Song "${title}" successfully uploaded and saved!`);
+  if (onProgress) onProgress(100, `Song "${title}" successfully uploaded and published!`);
 
-  // Map to Track object
   const track: Track = {
     id: songId,
     title,
@@ -1024,9 +1037,9 @@ export async function bulkUploadSongsToFirebase(
     currentFileName: string,
     statusMsg: string
   ) => void
-): Promise<{ successfulTracks: Track[]; failedFiles: string[] }> {
+): Promise<{ successfulTracks: Track[]; failedFiles: { name: string; error: string }[] }> {
   const successfulTracks: Track[] = [];
-  const failedFiles: string[] = [];
+  const failedFiles: { name: string; error: string }[] = [];
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -1046,9 +1059,10 @@ export async function bulkUploadSongsToFirebase(
       );
 
       successfulTracks.push(track);
-    } catch (err) {
-      console.error(`Failed to upload song "${file.name}":`, err);
-      failedFiles.push(file.name);
+    } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      console.error(`Failed to upload song "${file.name}":`, errMsg);
+      failedFiles.push({ name: file.name, error: errMsg });
     }
   }
 

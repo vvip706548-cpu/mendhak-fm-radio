@@ -53,7 +53,11 @@ export const AdminUploadPage: React.FC<AdminUploadPageProps> = ({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentUploadFile, setCurrentUploadFile] = useState('');
   const [uploadStatusMsg, setUploadStatusMsg] = useState('');
-  const [uploadStats, setUploadStats] = useState<{ success: number; failed: number } | null>(null);
+  const [uploadStats, setUploadStats] = useState<{
+    success: number;
+    failed: number;
+    failedList?: { name: string; error: string }[];
+  } | null>(null);
 
   // Playlist & Test Playback
   const [playlist, setPlaylist] = useState<Track[]>(() => stations[0]?.playlist || []);
@@ -146,6 +150,7 @@ export const AdminUploadPage: React.FC<AdminUploadPageProps> = ({
       setUploadStats({
         success: successfulTracks.length,
         failed: failedFiles.length,
+        failedList: failedFiles,
       });
 
       if (successfulTracks.length > 0) {
@@ -162,10 +167,15 @@ export const AdminUploadPage: React.FC<AdminUploadPageProps> = ({
         onSaveStations(updatedStations);
         triggerHaptic('success');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Bulk upload error:', err);
       setIsUploading(false);
-      setUploadStatusMsg('Upload failed. Your existing playlist was not modified.');
+      setUploadStatusMsg(`Upload failed: ${err?.message || err}`);
+      setUploadStats({
+        success: 0,
+        failed: files.length,
+        failedList: files.map((f) => ({ name: f.name, error: err?.message || String(err) })),
+      });
       triggerHaptic('heavy');
     }
   };
@@ -408,17 +418,33 @@ export const AdminUploadPage: React.FC<AdminUploadPageProps> = ({
 
               {/* Upload Completion Stats */}
               {uploadStats && !isUploading && (
-                <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200">
-                  <div className="flex items-center gap-2 font-bold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                    <span>
-                      Successfully uploaded {uploadStats.success} song(s) to Firebase Storage & Firestore!
-                    </span>
-                  </div>
-                  {uploadStats.failed > 0 && (
-                    <span className="text-amber-600 font-semibold">
-                      ({uploadStats.failed} failed)
-                    </span>
+                <div className="mt-4 space-y-2">
+                  {uploadStats.success > 0 && (
+                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200">
+                      <div className="flex items-center gap-2 font-bold">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        <span>
+                          Successfully uploaded {uploadStats.success} song(s) to Firebase Storage & Firestore!
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {uploadStats.failedList && uploadStats.failedList.length > 0 && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+                      <div className="font-bold flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{uploadStats.failedList.length} file(s) failed to upload:</span>
+                      </div>
+                      <ul className="list-disc pl-5 space-y-1 text-[11px] font-mono leading-relaxed">
+                        {uploadStats.failedList.map((item, idx) => (
+                          <li key={idx}>
+                            <strong className="text-slate-900 dark:text-slate-100">{item.name}:</strong>{' '}
+                            <span className="text-rose-700 dark:text-rose-300">{item.error}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
               )}
